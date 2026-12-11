@@ -21,20 +21,11 @@
  * is splitting the draw into a persisted Framebuffer plus a collision
  * mask, and deciding what counts as solid - see "Open assumption" below.
  *
- * **Open assumption, not yet RKO-confirmed**: only foreground pieces
- * (`!entry.background`) are marked solid in the collision mask; background
- * pieces are drawn into the color buffer (so they're visible) but are
- * *not* marked solid. This matches the standard Lemmings series convention
- * (background = non-interactive decoration drawn behind the action,
- * foreground = the terrain lemmings actually stand on/dig through), and
- * is consistent with the file format doc's bare `0x4000`="background"/
- * `0x0000`="foreground" modifier naming - but the RKO notes for
- * `DrawBlock`/`ProbeTerrainHeight` don't yet spell out this distinction
- * explicitly. Treat this as the first thing to double-check if a level's
- * background scenery is ever observed to wrongly support a lemming's
- * weight once real physics lands (§11/§13 of the port plan - this is
- * exactly the kind of thing the DOSBox console/video oracle should
- * settle).
+ * **Confirmed from the code**: a cell is solid when its flag word lacks the background bit
+ * (VGA.RKO DrawPlaneMask: `byte 0 & 40h` clears the cell's PMASK, otherwise the tile's pixels
+ * set it) - steel cells (1000h) are solid foreground too. The tile is the tile word's low 10 bits.
+ * Only the map's own cols x rows cells are drawn (lib/level.js MAP_SIZES); the remaining L2MP
+ * cells are leftovers the game never reads.
  */
 
 import { Framebuffer } from '../engine/framebuffer.js'
@@ -56,7 +47,7 @@ const TILE_H = 8
  */
 export function buildTerrain(level, style) {
   const tileCols = level.terrainStride
-  const tileRows = Math.floor(level.terrain.length / tileCols)
+  const tileRows = level.rows ?? Math.floor(level.terrain.length / tileCols)
   const width = tileCols * TILE_W
   const height = tileRows * TILE_H
 
@@ -67,10 +58,9 @@ export function buildTerrain(level, style) {
   for (let row = 0; row < tileRows; row++) {
     for (let col = 0; col < tileCols; col++) {
       const entry = level.terrain[row * tileCols + col]
-      const validFg = !entry.background && entry.rawModifier === 0x0000
-      const validBg = entry.background && entry.rawModifier === 0x4000
-      if (!validFg && !validBg) continue
-      const tile = style.tiles[entry.pieceId]
+      if (!entry) continue
+      const validFg = !entry.background
+      const tile = style.tiles[entry.tile ?? entry.pieceId]
       if (!tile) continue
 
       const dx = col * TILE_W

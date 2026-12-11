@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { parseLevel } from '../src/lib/level.js'
+import { parseLevel, serializeLevel, LEVEL_FILE_SIZE } from '../src/lib/level.js'
+import { gscmDecompress } from '../src/lib/gscm.js'
 import { parseStyle } from '../src/lib/style.js'
 import { readAsset, listAssets } from './testutil.js'
 
@@ -48,18 +49,10 @@ describe('parseLevel structural checks', () => {
     const level = parseLevel(readAsset(rel))
     const styleFile = STYLE_FILES_BY_INDEX[level.style]
     const style = parseStyle(readAsset(styleFile))
-    for (const entry of level.terrain) {
-      // The 1971-slot terrain grid is padded with rows/columns/trailing
-      // slots the level never uses (docs/lemmings_2_level_file_format.txt
-      // Appendix C - "unused rest tiles"); those slots hold leftover
-      // uninitialized data, not real tile references. Every such slot
-      // observed in the wild has a modifier other than the two documented
-      // values (0x0000 foreground / 0x4000 background), so that's the
-      // signal to skip it here rather than guessing at grid geometry.
-      if (!entry.background && entry.rawModifier !== 0x0000) continue
-      if (entry.background && entry.rawModifier !== 0x4000) continue
-      expect(entry.pieceId).toBeLessThan(style.tiles.length)
-    }
+    // only the map's own cols x rows cells are read by the game (MAP_SIZES); the rest are leftovers
+    level.terrain.slice(0, level.cols * level.rows).forEach((entry) => {
+      expect(entry.tile).toBeLessThan(style.tiles.length)
+    })
   })
 
   it.each(levelFiles)('%s: terrainStride is tilesPerLine + 2', (rel) => {
@@ -79,8 +72,7 @@ describe('parseLevel structural checks', () => {
     const usedCells = (stride) => {
       const cells = new Set()
       level.terrain.forEach((entry, i) => {
-        const isValid = entry.background ? entry.rawModifier === 0x4000 : entry.rawModifier === 0x0000
-        if (isValid && entry.pieceId !== 0) cells.add(`${Math.floor(i / stride)},${i % stride}`)
+        if (i < level.cols * level.rows && entry.tile !== 0) cells.add(`${Math.floor(i / stride)},${i % stride}`)
       })
       return cells
     }
@@ -99,5 +91,46 @@ describe('parseLevel structural checks', () => {
     const baseRatio = adjacency(baseCells) / baseCells.size
     const strideRatio = adjacency(strideCells) / strideCells.size
     expect(strideRatio).toBeGreaterThanOrEqual(baseRatio)
+  })
+})
+
+describe('serializeLevel', () => {
+  it.each(levelFiles)('%s: parse -> serialize gives the decompressed file back byte for byte', (rel) => {
+    const raw = readAsset(rel)
+    const out = serializeLevel(parseLevel(raw))
+    expect(out.length).toBe(LEVEL_FILE_SIZE)
+    expect(Buffer.from(out).equals(Buffer.from(gscmDecompress(raw)))).toBe(true)
+  })
+
+  it('an uncompressed FORM file parses like the GSCM original', () => {
+    const raw = readAsset('LEVELS/LEVEL010.DAT')
+    const a = parseLevel(raw)
+    const b = parseLevel(serializeLevel(a))
+    expect(b.name).toBe(a.name)
+    expect(b.terrain).toEqual(a.terrain)
+    expect(b.objects).toEqual(a.objects)
+  })
+
+  it('edits: a renamed level is padded with spaces, cells keep their high bits', () => {
+    const a = parseLevel(readAsset('LEVELS/LEVEL010.DAT'))
+    a.name = 'My Level'
+    a.terrain[100] = { ...a.terrain[100], tile: 5, background: true, steel: false }
+    const b = parseLevel(serializeLevel(a))
+    expect(b.name).toBe('My Level')
+    expect(b.nameBytes[8]).toBe(0x20)
+    expect(b.terrain[100].tile).toBe(5)
+    expect(b.terrain[100].background).toBe(true)
+    expect(b.terrain[100].word1 & ~0x3ff).toBe(a.terrain[100].word1 & ~0x3ff)
+  })
+
+  it('every shipped level reads background and steel cells (big-endian flag word)', () => {
+    let bg = 0
+    let steel = 0
+    for (const rel of levelFiles) {
+      const l = parseLevel(readAsset(rel))
+      for (const c of l.terrain.slice(0, l.cols * l.rows)) { if (c.background) bg++; if (c.steel) steel++ }
+    }
+    expect(bg).toBeGreaterThan(1000)
+    expect(steel).toBeGreaterThan(0)
   })
 })

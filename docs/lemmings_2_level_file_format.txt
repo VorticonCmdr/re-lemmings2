@@ -1,5 +1,100 @@
 Lemmings 2 - uncompressed level file format
 
+==========================================================================================
+CORRECTIONS (2026-12-11, from the game code)
+==========================================================================================
+Where this section and the original write-up below disagree, this section is right. Sources:
+the game's own level loader in L2.RKO (asm/L2.asm; transcribed and verified byte for byte
+against the original in tools/src/game/l2/loaders.js and tools/src/game/l2/objects.js),
+PROCESS.RKO (tools/src/game/lemmings/top/), and tools/test/game/l2/custom-level.test.js.
+Reader/writer: tools/src/lib/level.js (parseLevel / serializeLevel), editing and validation:
+tools/src/lib/levelmodel.js.
+
+* Plain FORM files load. LoadLevel (L2.RKO 0x1341) opens the file through LOAD.RKO, which
+  expands GSCM only when the "GSCM" magic is there; an uncompressed FORM/L2LV file works the
+  same. Proven in the emulator with the ORIGINAL code: a shipped level re-written uncompressed
+  sets up identically, and a level built from scratch runs in lockstep and saves lemmings
+  (tools/test/game/l2/custom-level.test.js).
+
+* How the sections are read (LevelL2LHHandler 0x13DF, LevelL2MHHandler 0x13B6,
+  LevelL2MPHandler 0x159B, LevelL2BOHandler 0x15C9; ParseIFF dispatches by tag and skips to
+  the next section by its size, so unread bytes at a section's end are ignored):
+    L2LH  0x14  24 bytes  level name
+          0x2C  8 words   skill ids (LE)            0x3C 8 bytes  amounts
+          0x44  3 bytes   minutes, (0x45), seconds
+          0x47  1 byte    read into CurrentStyle, then overwritten by 0x48 -> IGNORED
+          0x48  word      style: overwritten again by L2MH 0x66 -> no effect
+          0x4A  2 words   start scroll position x, y (LE)
+          0x4E  4 words   scroll limits: min x, min y, max x, max y (LE) - the "cut-off" and
+                          "extension" words below (MAP+14h..1Ah)
+          0x56  word      lemmings that may be lost for gold (LemmsToLose)
+          0x58  word      release rate (LemmingDelay = 21 - value)
+          0x5A-0x5D       not read -> IGNORED
+    L2MH  0x66  word      style 0..11 (the effective one)
+          0x68  word      map size code 0..6
+          0x6A-0x6B       not read -> IGNORED
+    L2MP  0x74  1ECCh bytes (1971 cells x 4) read to the map segment
+    L2BO        280h bytes (64 slots x 10)
+  IGNORED bytes overall: L2LH 0x45 (overwritten when the time is converted), 0x47, 0x5A-0x5D;
+  L2MH 0x6A-0x6B. (0x48-0x49 is read but always superseded by L2MH 0x66.)
+
+* Time: minutes 0..9 (shown as one digit: LevelTime = minutes + '0'), seconds 0..59 (split
+  into two digits as (s mod 100) div 10 and s mod 10, LevelL2LHHandler 0x13DF / 0x1141).
+
+* Release rate: 0..20; the game stores LemmingDelay = 21 - rate (0x15 - value). Values
+  outside 0..20 are not meaningful (the "0x1400" / negative remarks below are wrong reads of
+  the little-endian word).
+
+* Lemmings available: NOT in the level file. StartNewGame (L2.RKO ~0x30D) sets TotalLemmings
+  from LemmingsAvailable, the game state's count of the tribe's lemmings (60 = 3Ch with the
+  L2.INI cheat; tools/src/game/l2/setup.js), not from L2LH.
+
+* Terrain cells (L2MP) are two BIG-endian words each - not "modifier 0x4000/0x0000" LE:
+    word 0  flags:   4000h background (drawn, not solid: DrawPlaneMask skips it)
+                     1000h steel (undiggable)
+                     2000h attractor - set at run time by the game, 0 in files
+                     0FC0h collision index (object trigger/collision record number)
+    word 1  tile:    low 10 bits (03FFh) = tile (L2BE preset) id
+                     1800h trigger class
+  (StampObjectPieceIntoMap, L2.RKO ~0x1900-0x19C9: a single-cell piece ORs its words into a cell
+  keeping the tile's low 10 bits; a block piece writes word0 = flags, word1 = (flags2 & 0FC00h)
+  | tile id - i.e. bits 10-15 of word 1 are the class bits, not part of the tile id.)
+
+* Map grid: the size code selects MapSizeTable (L2.RKO 0x1637; SetMapSize 0x15E2,
+  SetUpMapTable 0x1661): width/height in pixels, cells are 16x8 px, so cols x rows =
+      code 0: 1312x176 px = 82 x 22     code 4:  544x416 px = 34 x 52
+      code 1: 1056x208 px = 66 x 26     code 5:  416x528 px = 26 x 66
+      code 2:  832x272 px = 52 x 34     code 6:  352x656 px = 22 x 82
+      code 3:  672x336 px = 42 x 42
+  The row stride is cols = tilesPerLine + 2 (the "unused column left and right" of Appendix C
+  is part of every stored row). Cells are row-major from offset 0; the cells after cols*rows
+  (up to 1971) are not used.
+
+* Scroll positions: the start position (0x4A) and the limits (0x4E-0x55) are scroll
+  positions of the 320x160 view, whose top-left map pixel is (x + 16, y + 16). The whole map
+  is reachable with min (0, 0) and max (width - 352, height - 176). (levelmodel.js; the
+  limits become MAP+14h..1Ah, which InitProcess uses for the lemming clip bounds:
+  left = min x + 10h, top = min y + 10h, right = max x + 150h, bottom = max y + 0B8h.)
+
+* Second terrain layer: NOT in the file. LoadLevel copies L2MP to a second copy right after
+  it (+1ECCh in the map segment); it supplies the pixels revealed when background cells are
+  dug.
+
+* Limits of the original (exceeding them breaks or hangs the game):
+    64 object slots (L2BO; an empty slot has object id FFFFh)
+    at most 10 entrances (InitProcess's HatchPtrList; more overwrite the valve table)
+    10 teleporters, 10 launchers/valves (ObjInit handlers stop registering at 0Ah)
+    4 sand tubes (fill emitters: 4 FillTable slots, ObjInitFillEmitter 0x3DDD)
+    2 working swing chains (ChainInit's slot offsets accumulate: a third chain never swings,
+      see tools/src/game/lemmings/top/chains.js)
+    fewer than 32 lemming animation sets (skills + objects; AddLemmingAnim 0x1DA7 hangs with
+      `jmp $` when the list reaches 20h)
+  tools/src/lib/levelmodel.js validateLevel checks all of these.
+
+==========================================================================================
+Original write-up (community, pre-disassembly)
+==========================================================================================
+
 Header info (12 bytes)
 0x0000-0x0003: "FORM"
 0x0004-0x0007: file size - 8 (big endian)

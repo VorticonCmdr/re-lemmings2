@@ -44,3 +44,19 @@ export function collectGameFiles(entries) {
   const missing = REQUIRED_FILES.filter((f) => !have.has(gameKey(f)))
   return { files, root, missing }
 }
+
+/**
+ * The game's files with per-file overrides on top (edited files, e.g. a level from the editor):
+ * `base` and `overrides` are Maps gameKey -> {path, ...}. An override replaces the base entry
+ * (keeping the base's spelling of the path) or adds a file the base lacks. Returns `base` itself
+ * when there are no overrides.
+ * @param {Map<string, {path: string}>} base
+ * @param {Map<string, {path: string, bytes: Uint8Array}>} overrides
+ * @returns {Map<string, {path: string, bytes?: Uint8Array, url?: string, override?: boolean}>}
+ */
+export function layerFiles(base, overrides) {
+  if (!overrides?.size) return base
+  const out = new Map(base)
+  for (const [k, o] of overrides) out.set(k, { ...o, path: base.get(k)?.path ?? o.path, override: true })
+  return out
+}

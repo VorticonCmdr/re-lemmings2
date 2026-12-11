@@ -62,8 +62,8 @@ const regsIn = (c) => ({ ax: c.ax, bx: c.bx, cx: c.cx, dx: c.dx, si: c.si, di: c
  * @param {object} o  level, lemmings, mode ('oracle'|'stub'), poke(cpu, l2) to adjust shared
  *   variables before the tail runs (applied to the JS side by the caller too)
  */
-export function createOriginalLoop({ level, lemmings = 60, mode = 'oracle', poke } = {}) {
-  const h = createMachine()
+export function createOriginalLoop({ level, lemmings = 60, mode = 'oracle', poke, readFile } = {}) {
+  const h = createMachine({ readFile })
   runSession(h)
   runStartNewGame(h, { level, lemmings })
   const { cpu, machine } = h
@@ -189,9 +189,9 @@ export function createVgaStubs(m, log) {
  * Both sides of one level: { orig, ctx, frame(input) -> {exit, diff, drivers} }. `pokeJs(m)`
  * must mirror `poke` (shared-variable adjustments before the tail).
  */
-export function createPair({ level, lemmings = 60, mode = 'oracle', poke, pokeJs } = {}) {
-  const orig = createOriginalLoop({ level, lemmings, mode, poke })
-  const m = setupLevel({ readModule: (n) => readAsset(`${n}.RKO`), readFile: readGameFile, level, lemmings })
+export function createPair({ level, lemmings = 60, mode = 'oracle', poke, pokeJs, readFile = readGameFile } = {}) {
+  const orig = createOriginalLoop({ level, lemmings, mode, poke, readFile })
+  const m = setupLevel({ readModule: (n) => readAsset(`${n}.RKO`), readFile, level, lemmings })
   pokeJs?.(m)
   const jsVgaLog = []
   const vga = mode === 'oracle' ? createVgaOracle(m) : createVgaStubs(m, jsVgaLog)

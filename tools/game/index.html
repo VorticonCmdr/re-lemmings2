@@ -2,196 +2,189 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="data:," />
-    <title>Lemmings 2 Port</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17191e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Lemmings 2: The Tribes</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill='%235fd35f' d='M3 0h3v1H3zM2 1h5v1H2z'/%3E%3Cpath fill='%23f4c7a1' d='M3 2h3v2H3z'/%3E%3Cpath fill='%235876ff' d='M3 4h3v1H3zM2 5h4v1H2zM3 6h3v2H3z'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/tools/src/ui/theme.css" />
     <style>
-      :root {
-        color-scheme: dark;
-        --bg: #1a1a1f;
-        --panel: #24242c;
-        --border: #3a3a45;
-        --text: #d8d8e0;
-        --dim: #8888a0;
-        --accent: #6fc3ff;
+      #app { display: grid; grid-template-rows: 48px 1fr; grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; }
+      #app .appbar { min-width: 0; overflow: hidden; }
+      #main { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+      .player, .dock { min-width: 0; }
+      #app.fs { grid-template-rows: 1fr; }
+      #app.fs .appbar { display: none; }
+
+      .modes { display: flex; gap: 2px; padding: 3px; background: var(--bg-sunk); border-radius: 9px; border: 1px solid var(--border); }
+      .modes a { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 6px; color: var(--text-2); font-weight: 550; text-decoration: none; }
+      .modes a svg { width: 15px; height: 15px; }
+      .modes a:hover { background: var(--hover); color: var(--text); }
+      .modes a[aria-current='page'] { background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-s); }
+      .modes a[aria-current='page'] svg { color: var(--accent); }
+
+      /* the player: stage (the game, centred) + dock */
+      .player { position: relative; display: grid; grid-template-rows: 1fr auto; min-height: 0; background: #050506; }
+      .player-main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+      .stage { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden;
+        background: radial-gradient(ellipse at center, #121318 0%, #060607 70%); }
+      .screen { position: relative; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 30px 80px rgba(0, 0, 0, 0.7); background: #000; }
+      .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+      .screen canvas.fx { pointer-events: none; image-rendering: auto; }
+      .screen canvas.pixel { image-rendering: pixelated; }
+      .screen canvas.smooth, .screen canvas.sharp { image-rendering: auto; }
+      .screen.playing canvas { cursor: none; }
+      .scanlines { position: absolute; inset: 0; pointer-events: none; opacity: 0.32; mix-blend-mode: multiply;
+        background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--line) * 0.5), #000 calc(var(--line) * 0.5), #000 var(--line)); }
+      .vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.35) 100%); }
+
+      .overlay { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(6, 7, 9, 0.72); backdrop-filter: blur(3px); animation: fade 0.2s; cursor: default; }
+      .ov-card { text-align: center; padding: 28px 34px; max-width: min(520px, 92%); border-radius: 18px; background: rgba(23, 25, 30, 0.92); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
+      .ov-card h2 { margin: 12px 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+      .ov-card p { margin: 0 0 6px; color: var(--text-2); }
+      .ov-card .actions { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+      .ov-card .seg { margin-top: 16px; }
+      .ov-card .fine { color: var(--text-3); font-size: 12px; margin-top: 14px; }
+      .big-play { width: 76px; height: 76px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; margin: 0 auto; cursor: pointer;
+        box-shadow: 0 0 0 8px var(--accent-soft), 0 10px 30px rgba(125, 220, 138, 0.25); transition: transform 0.15s var(--ease); }
+      .big-play:hover { transform: scale(1.05); }
+      .big-play svg { width: 30px; height: 30px; margin-left: 4px; }
+      .stats { display: flex; gap: 12px; justify-content: center; margin: 18px 0 4px; }
+      .stat { min-width: 96px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+      .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+      .stat span { color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+      .stat.good b { color: var(--accent); }
+
+      /* dock */
+      .dock { display: flex; align-items: center; gap: 6px; height: 54px; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--border); position: relative; z-index: 4; }
+      .dock .now { display: flex; flex-direction: column; min-width: 0; margin-left: 8px; line-height: 1.25; }
+      .dock .now b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .dock .now span { color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .dock .grp { display: flex; align-items: center; gap: 2px; }
+      .dock .btn.icon { width: 34px; height: 34px; }
+      .dock .btn.icon svg { width: 18px; height: 18px; }
+      .dock .vsep { width: 1px; height: 24px; background: var(--border); margin: 0 6px; }
+      .vol { width: 90px; }
+      .counter { display: flex; gap: 14px; margin-right: 6px; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 12px; }
+      .counter b { color: var(--text); }
+      #app.fs .dock { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(980px, calc(100% - 32px)); border: 1px solid var(--border-strong); border-radius: 14px;
+        background: rgba(23, 25, 30, 0.88); backdrop-filter: blur(10px); box-shadow: var(--shadow); transition: opacity 0.3s, transform 0.3s; }
+      #app.fs.idle .dock { opacity: 0; transform: translate(-50%, 12px); pointer-events: none; }
+      #app.fs.idle .screen canvas { cursor: none; }
+
+      /* info drawer */
+      .drawer { width: 300px; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--border); padding: 14px 16px 30px; display: flex; flex-direction: column; gap: 18px; }
+      .drawer h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); }
+      .events { font: 11px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; word-break: break-all; }
+      .meter { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; margin-top: 6px; }
+      .meter i { display: block; height: 100%; background: var(--accent); transition: width 0.4s; }
+
+      /* level picker */
+      .picker-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; position: sticky; top: -16px; z-index: 2; margin: -16px -16px 14px; padding: 14px 16px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+      .picker-tools .search { flex: 1; min-width: 200px; }
+      .tribe-filter { display: flex; gap: 5px; flex-wrap: wrap; }
+      .tribe-filter button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 13px; border: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
+      .tribe-filter button:hover { color: var(--text); border-color: var(--border-strong); }
+      .tribe-filter button[aria-pressed='true'] { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
+      .tribe-sec h4 { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-2); }
+      .tribe-sec:first-of-type h4 { margin-top: 2px; }
+      .level-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 10px; }
+      .lv { display: flex; flex-direction: column; text-align: left; padding: 0; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); font: inherit; cursor: pointer; transition: border-color 0.12s, transform 0.12s; }
+      .lv:hover, .lv:focus-visible { border-color: var(--accent); transform: translateY(-1px); outline: none; }
+      .lv.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+      .lv .thumb { aspect-ratio: 16 / 6; background: #000; display: grid; place-items: center; overflow: hidden; }
+      .lv .thumb canvas, .lv .thumb img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+      .lv .meta { padding: 8px 10px 9px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .lv .meta b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .lv .meta span { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+      /* static viewer */
+      .viewer { position: relative; overflow: hidden; background: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.035) 1px, transparent 0) 0 0 / 22px 22px, var(--bg); cursor: grab; }
+      .viewer.panning { cursor: grabbing; }
+      .viewport-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+      .loading { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 14px; color: var(--text-2); z-index: 2; }
+
+      /* ---- touch, phones, tablets */
+      .screen { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+      body { touch-action: manipulation; }
+      .more-btn { display: none !important; }
+      .more-menu { min-width: min(270px, calc(100vw - 32px)); }
+      .popover { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+      .more-menu .form-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; color: var(--text-2); }
+      .more-menu .form-row svg { width: 18px; height: 18px; flex: none; }
+      .more-extra { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 6px; }
+      .more-extra .btn.icon { width: 42px; height: 42px; }
+      .rotate-hint { display: none; }
+      /* compact dock: narrow windows, phones (shell.js sets .compact below 880 px) */
+      .player.compact .dock .opt { display: none !important; }
+      .player.compact .more-btn { display: inline-flex !important; }
+      .player.compact .dock { gap: 2px; padding: 0 6px; }
+      .player.compact .dock .now { margin-left: 4px; }
+      .player.compact .drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; width: min(300px, 86vw); box-shadow: var(--shadow); }
+      .player.compact .stage { background: #000; }
+      .player.compact .screen { box-shadow: none; }
+      @media (max-width: 560px) { .player .counter { display: none; } }
+      /* touch: tap targets of at least 40 px */
+      @media (pointer: coarse) {
+        .dock { --dock-h: 58px; }
+        .dock .btn.icon, .player .more-btn { width: 44px; height: 44px; }
+        .dock .btn.icon svg { width: 21px; height: 21px; }
+        .popover .menu-item { min-height: 44px; }
+        .popover .seg button { min-height: 40px; }
+        .modal-head .btn.icon { width: 40px; height: 40px; }
+        .ov-card .btn { min-height: 44px; }
       }
-      * {
-        box-sizing: border-box;
+      .dock { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; height: calc(var(--dock-h, 54px) + env(safe-area-inset-bottom)); }
+      .player.compact .dock { padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); }
+      /* narrow app bar: icons only */
+      @media (max-width: 900px) {
+        .appbar { gap: 6px; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); }
+        .brand small, .appbar .sep { display: none; }
+        .modes a { font-size: 0; gap: 0; padding: 0 9px; }
+        .modes a svg { width: 17px; height: 17px; }
+        #appbar-right .btn { font-size: 0; gap: 0; width: 34px; padding: 0; justify-content: center; }
+        #appbar-right .btn svg { width: 17px; height: 17px; }
+        .files-pill > span:not(.dot) { display: none; }
       }
-      body {
-        margin: 0;
-        font-family: -apple-system, 'Segoe UI', sans-serif;
-        background: var(--bg);
-        color: var(--text);
-        font-size: 13px;
+      @media (max-width: 480px) { .brand { font-size: 0; gap: 0; } #appbar-right a.btn { display: none; } }
+      /* short landscape (phones on their side): no app bar (its links are in the dock's "more"), slim dock */
+      @media (max-height: 500px) and (orientation: landscape) {
+        #app { grid-template-rows: 1fr; }
+        #app .appbar { display: none; }
+        .dock { --dock-h: 48px; }
+        .dock .now span { display: none; }
+        .overlay { overflow: auto; place-items: safe center; padding: 8px 0; }
+        .ov-card { padding: 14px 20px; max-width: calc(100% - 24px) !important; box-sizing: border-box; }
+        .ov-card h2 { margin: 6px 0 4px; font-size: 18px; }
+        .ov-card .actions { margin-top: 10px; }
+        .ov-card canvas { max-height: 26vh; object-fit: contain; }
+        .ov-card .fine { display: none; }
+        .popover .menu-item { min-height: 38px; }
       }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 8px 12px;
-        background: var(--panel);
-        border-bottom: 1px solid var(--border);
+      /* portrait phones: the game fills the width; suggest turning the device */
+      @media (orientation: portrait) and (max-width: 600px) {
+        .overlay { overflow: auto; place-items: safe center; padding: 8px 0; }
+        .ov-card { padding: 18px 14px; max-width: calc(100% - 16px) !important; box-sizing: border-box; }
+        .ov-card h2 { font-size: 19px; }
+        .rotate-hint:not([hidden]) { display: flex; position: absolute; left: 12px; right: 12px; bottom: 14px; z-index: 2; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+          background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 13px; }
+        .rotate-hint .rot-icon svg { width: 22px; height: 22px; color: var(--accent); transform: rotate(90deg); animation: rot 2.4s var(--ease) infinite; }
+        .rotate-hint span:nth-child(2) { flex: 1; }
       }
-      header h1 {
-        font-size: 14px;
-        font-weight: 600;
-        margin: 0;
-        color: var(--dim);
-      }
-      header select {
-        background: var(--bg);
-        color: var(--text);
-        border: 1px solid var(--border);
-        border-radius: 4px;
-        padding: 4px 6px;
-      }
-      main {
-        display: flex;
-        height: calc(100vh - 41px);
-      }
-      #stage {
-        flex: 1;
-        overflow: auto;
-        padding: 12px;
-        display: flex;
-        align-items: flex-start;
-        justify-content: flex-start;
-      }
-      #stage canvas {
-        image-rendering: pixelated;
-        cursor: grab;
-        border: 1px solid var(--border);
-      }
-      #stage canvas.dragging {
-        cursor: grabbing;
-      }
-      #info {
-        width: 320px;
-        flex: none;
-        border-left: 1px solid var(--border);
-        padding: 12px;
-        overflow-y: auto;
-        font-size: 12px;
-        white-space: pre-wrap;
-      }
-      .status {
-        color: var(--dim);
-        margin-bottom: 8px;
-      }
-      .error {
-        color: #ff8080;
-        white-space: pre-wrap;
-      }
-      .field {
-        display: flex;
-        justify-content: space-between;
-        padding: 2px 0;
-        border-bottom: 1px solid #2a2a33;
-      }
-      .field .k {
-        color: var(--dim);
-      }
-      [hidden] {
-        display: none !important;
-      }
-      #play-main {
-        display: flex;
-        height: calc(100vh - 41px);
-      }
-      #play-stage {
-        flex: 1;
-        padding: 12px;
-        overflow: auto;
-      }
-      #play-wrap {
-        position: relative;
-        width: 960px;
-        height: 600px;
-      }
-      #play-canvas {
-        width: 960px;
-        height: 600px;
-        image-rendering: pixelated;
-        border: 1px solid var(--border);
-        cursor: none;
-        outline: none;
-        background: #000;
-      }
-      #play-overlay {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(0, 0, 0, 0.6);
-        font-size: 18px;
-        text-align: center;
-        line-height: 1.6;
-      }
-      #play-info {
-        width: 320px;
-        flex: none;
-        border-left: 1px solid var(--border);
-        padding: 12px;
-        font-size: 12px;
-        white-space: pre-wrap;
-      }
-      #play-help {
-        color: var(--dim);
-        margin-top: 16px;
-      }
+      @keyframes rot { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
     </style>
   </head>
   <body>
-    <div id="play-ui" hidden>
-      <header>
-        <h1>Lemmings 2 Port</h1>
-        <label>Mode <select id="mode-select"><option value="play">Play</option><option value="static">Static viewer (Phase 0)</option></select></label>
-        <label>Level <select id="play-level"></select></label>
-        <button id="play-start">Start</button>
-        <label>Sound <select id="play-card"><option value="none">No Sound</option><option value="adlib">Adlib</option><option value="sblast">Sound Blaster</option></select></label>
-        <label><input type="checkbox" id="play-music" checked /> Music</label>
-        <label><input type="checkbox" id="play-fx" checked /> Effects</label>
-        <span class="status" id="play-status" style="margin: 0"></span>
+    <div id="app">
+      <header class="appbar">
+        <a class="brand" href="?" id="brand"><span id="brand-mark"></span>Lemmings 2 <small>The Tribes</small></a>
+        <div class="sep"></div>
+        <nav class="modes" id="modes"></nav>
+        <div class="spacer"></div>
+        <div id="appbar-right" style="display: flex; gap: 8px; align-items: center"></div>
       </header>
-      <div id="play-main">
-        <div id="play-stage">
-          <div id="play-wrap">
-            <canvas id="play-canvas" width="320" height="200" tabindex="0"></canvas>
-            <div id="play-overlay" hidden></div>
-          </div>
-        </div>
-        <div>
-          <div id="play-info"></div>
-          <div id="play-help" style="padding: 0 12px; white-space: pre-wrap; font-size: 12px">Mouse: click a skill icon, then a lemming. Push the
-pointer against the screen edge to scroll.
-Keys (click the screen first): F1-F8 skills, Z / X
-previous / next skill, Space fan, P pause, Enter fast
-forward, Esc restart, Del, S toggle edge scrolling.
-Nuke: click the nuke icon twice.</div>
-        </div>
-      </div>
-    </div>
-    <div id="static-ui" hidden>
-    <header>
-      <h1>Lemmings 2 Port - Phase 0 (static render)</h1>
-      <label>Mode <select onchange="location.search = this.value === 'play' ? '' : '?mode=static'"><option value="static" selected>Static viewer (Phase 0)</option><option value="play">Play</option></select></label>
-      <label>Level <select id="level-select"></select></label>
-      <label>Zoom <select id="zoom-select">
-        <option value="1">1x</option>
-        <option value="2" selected>2x</option>
-        <option value="3">3x</option>
-      </select></label>
-    </header>
-    <main>
-      <div id="stage">
-        <div>
-          <div class="status" id="status"></div>
-          <canvas id="canvas" width="1" height="1"></canvas>
-        </div>
-      </div>
-      <div id="info"></div>
-    </main>
+      <main id="main" style="display: grid; min-height: 0"></main>
     </div>
     <script type="module" src="/tools/src/game/main.js"></script>
   </body>

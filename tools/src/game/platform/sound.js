@@ -114,6 +114,8 @@ export async function createGameSound({ audioCtx, card, file, volume = 0.8 }) {
       engine.consume(log)
       flush()
     },
+    /** output volume, 0..1 (the page's volume slider / mute) */
+    setVolume(v) { out.gain.setTargetAtTime(Math.max(0, Math.min(1, v)), audioCtx.currentTime, 0.015) },
     /** silence now (level over / new level): drops queued ticks and resets the chip */
     stop() { batch = []; post({ reset: true }) },
     close() { try { node.disconnect(); out.disconnect() } catch { /* already gone */ } },

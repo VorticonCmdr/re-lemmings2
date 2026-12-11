@@ -5,7 +5,7 @@
  * setjoyvalue; fanfare / introplayfx are the runtime's own). One generator step = one
  * `startGal(...).step(input)` (a vertical blank).
  */
-import { createGalRuntime, startGal } from '../gal/runtime.js'
+import { createGalRuntime, startGal, biosKey, GV } from '../gal/runtime.js'
 
 const L2_NAMED = ['createsmallmap', 'getinput', 'setsensitivity', 'setjoyvalue']
 
@@ -17,6 +17,12 @@ export function runtimeGal({ passesPerTick } = {}) {
       const publics = Object.fromEntries(L2_NAMED.map((n) => [n, (_rt, r) => fe.publics[n](r)]))
       rt = createGalRuntime(fe.m, { hw: fe.vgaHw, publics, driverLog: fe.driverLog, dos: fe.dos, ...(passesPerTick ? { passesPerTick } : {}) })
       fe.galRuntime = rt
+      // the machine's BIOS INT 09h (fe.hw.vectors[9]): GetInput gives the keyboard back to it
+      // while a save name is typed; it fills the DOS key buffer like the runtime's own BIOS model
+      const bios = fe.hw?.vectors?.[0x09]
+      rt.onForeignKey = (scan, v) => {
+        if (bios && v.seg === bios.seg && v.off === bios.off) biosKey(rt.dos, rt.m.mem, (rt.S << 4) + rt.G(GV.ScanToAscii), scan)
+      }
       return rt
     }
     return function* gal(regs) {

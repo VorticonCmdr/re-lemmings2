@@ -50,8 +50,8 @@ export function readGameFile(dosPath) {
 
 class StopAt extends Error {}
 
-/** A fresh machine with the harness services installed. */
-export function createMachine() {
+/** A fresh machine with the harness services installed (`readFile`: DOS path -> bytes | null, default game/). */
+export function createMachine({ readFile = readGameFile } = {}) {
   const machine = bindModules({ readModule: (n) => readAsset(`${n}.RKO`) })
   const cpu = machine.cpu
   const mem = new KernelMemory(machine.heapSeg)
@@ -65,7 +65,7 @@ export function createMachine() {
       switch (c.ah) {
         case 0x3d: {
           const name = cstr(c.ds, c.dx)
-          const data = readGameFile(name)
+          const data = readFile(name)
           opened.push(name)
           if (!data) { c.ax = 2; c.cf = 1; return true }
           const h = nextHandle++

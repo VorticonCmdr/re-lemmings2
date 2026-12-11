@@ -1,26 +1,32 @@
 /**
  * The whole game in the browser from the title screen (tools/game/index.html without ?level=N):
  * frontend/index.js createFrontend - L2.RKO's ColdStart, the .GAL menus through the JS GAL
- * runtime, the levels through l2/mainloop.js - stepped in real time, the canvas mouse and keyboard
- * mapped to the INT 33h driver / INT 09h, the VGA model shown after every step. SAVE.DAT (and
- * L2.INI, written after the preferences screen - a port extension) persist in localStorage.
+ * runtime, the levels through l2/mainloop.js - stepped in real time inside the player shell
+ * (../shell.js: scaling, input, dock, pause). SAVE.DAT (and L2.INI, written after the
+ * preferences screen - a port extension) persist in localStorage.
  *
  * Pacing: the timer ISR ticks at the retrace rate (TIMER_HZ); a menu step is one tick (GAL waits
- * for every vertical blank), a level step is MainLoop's 4 ticks.
+ * for every vertical blank), a level step is MainLoop's 4 ticks. The shell's speed setting
+ * multiplies real time (up to 8x; holding Tab in a level fast-forwards at 6x). Frame-step mode
+ * (Comma / Period in a level) freezes the loop without the shell's pause card; Period advances one
+ * game step (4 ticks).
  */
 import { TIMER_HZ, MIN_TICKS } from '../playcore.js'
 import { createFileStore, fetchInto } from '../platform/files.js'
 import { gamePaths, gameKey, storeSource } from '../../ui/gamesource.js'
 import { createGameSound, getAudioContext } from '../platform/sound.js'
+import { parseLevel } from '../../lib/level.js'
+import { h, icon, toast, confirmDialog, modal } from '../../ui/kit.js'
+import { TRIBES } from '../../ui/names.js'
+import { loadingCard } from '../shell.js'
 import { createFrontend } from './index.js'
 import { localStorageStorage } from './storage.js'
 import { formatIni, readPrefs } from './ini.js'
+import { savesPanel } from './saveui.js'
 
 // every game file (4 MB; from ui/gamesource.js - loaded by the user, else the game/ folder): the
 // frontend opens files synchronously from many places
 const GAME_FILE = /\.(rko|dat|iff|gal|bin|voc|anm|ini)$/
-
-const $ = (id) => document.getElementById(id)
 
 /** the sound card choice as L2.INI keys (merged into the stored / shipped L2.INI at start) */
 const SOUND_INI = {
@@ -29,23 +35,27 @@ const SOUND_INI = {
   // AdLib music + digitized effects: LoadSoundDrivers loads SBLAST.BIN and SBLAST.VOC's bank (EMS)
   sblast: { SoundName: 'music\\adlib.bin', IntroName: 'music\\introad.bin', FXName: 'music\\sblast.bin' },
 }
+const CARDS = [['adlib', 'AdLib'], ['sblast', 'Sound Blaster'], ['none', 'No sound']]
 
-export async function startFrontend({ scancodes }) {
-  const canvas = $('play-canvas')
-  const g = canvas.getContext('2d')
-  const statusEl = $('play-status')
-  const infoEl = $('play-info')
-  const cardSel = $('play-card')
-  for (const id of ['play-level', 'play-start', 'play-music', 'play-fx']) { const el = $(id); if (el) (el.closest('label') ?? el).hidden = true }
-  $('play-help').textContent = 'The game from its title screen (L2.RKO ColdStart, the .GAL menus, the levels).\nMouse: as in the game. Keys go to the game (click the screen first).\nIn a level: F1-F8 skills, P pause, Esc restart, nuke = the nuke icon twice.\nSaves are kept in this browser (localStorage).\n\nA single level directly: ?level=N'
-  const setStatus = (t, err = false) => { statusEl.textContent = t; statusEl.classList.toggle('error', err) }
-  const saved = JSON.parse(localStorage.getItem('l2-sound') ?? '{}')
-  cardSel.value = saved.card === 'adlib' || saved.card === 'sblast' ? saved.card : 'none'
+const MODE_NAMES = { gal: 'Menus', level: 'In a level', anim: 'Animation' }
 
-  setStatus('loading game files...')
+export async function startFrontend({ scancodes, player }) {
+  player.setScancodes(scancodes)
+  player.setNow('Lemmings 2: The Tribes', 'Loading the game files…')
+  player.overlay(loadingCard('Loading the game files…'))
+
   const store = createFileStore()
   await fetchInto(store, gamePaths().map(gameKey).filter((k) => GAME_FILE.test(k)), storeSource.urlOf, storeSource.fetchFn)
   const storage = localStorageStorage()
+  const levelName = new Map()
+  const nameOf = (n) => {
+    if (!levelName.has(n)) {
+      let v = null
+      try { const l = parseLevel(store.files.get(`levels/level${String(n).padStart(3, '0')}.dat`)); v = { name: l.name.trim(), tribe: TRIBES[l.style] } } catch { /* unknown */ }
+      levelName.set(n, v)
+    }
+    return levelName.get(n)
+  }
 
   let fe = null
   let sound = null
@@ -53,9 +63,7 @@ export async function startFrontend({ scancodes }) {
   let running = false
   let acc = 0
   let last = 0
-  const img = new ImageData(320, 200)
-  const mouse = { x: 160, y: 100, buttons: 0, pressed: 0 }
-  let keys = []
+  let gen = 0
 
   /** L2.INI for this start: the stored (or shipped) one with the sound card's keys */
   function iniFor(card) {
@@ -70,9 +78,11 @@ export async function startFrontend({ scancodes }) {
 
   async function start() {
     running = false
+    setStepMode(false)
+    player.setRunning(false)
+    const myGen = ++gen
     sound?.stop(); sound?.close(); sound = null
-    const card = cardSel.value
-    localStorage.setItem('l2-sound', JSON.stringify({ ...saved, card }))
+    const card = player.settings.card
     try {
       if (card !== 'none') {
         audioCtx ??= getAudioContext()
@@ -85,101 +95,186 @@ export async function startFrontend({ scancodes }) {
         write: (n, b) => storage.write(n, b),
         has: (n) => n.toLowerCase() === 'l2.ini' || storage.has(n),
       }
-      const f = createFrontend({ readModule: store.readModule, readFile: store.readFile, storage: view, persistPrefs: true, ems: card === 'sblast' })
-      fe = f
-      window.l2game = { f, fe: f.fe } // debugging / scripted browser tests
+      fe = createFrontend({ readModule: store.readModule, readFile: store.readFile, storage: view, persistPrefs: true, ems: card === 'sblast' })
+      window.l2game = { f: fe, fe: fe.fe } // debugging / scripted browser tests
     } catch (err) {
-      setStatus(`start failed: ${err.message}`, true)
       console.error(err)
+      failed(`The game could not start: ${err.message}`)
       return
     }
-    setStatus('')
+    if (myGen !== gen) return
+    player.setAudio(audioCtx, sound)
+    player.overlay(null)
+    player.setRunning(true)
     running = true
     acc = 0
     last = performance.now()
-    canvas.focus()
+    lastMode = ''
     requestAnimationFrame(loop)
   }
 
-  const draw = () => { img.data.set(fe.image().data); g.putImageData(img, 0, 0) }
+  function failed(msg) {
+    running = false
+    player.setRunning(false)
+    player.overlay(h('div.ov-card', h('h2', 'Something went wrong'), h('p', msg), h('div.actions', h('button.btn.primary', { on: { click: start } }, icon('restart'), 'Start again'))))
+  }
 
   let lastMode = ''
+  let fpsT = 0
+  let frames = 0
+  let fps = 0
+  let workMs = 0
   function loop(now) {
     if (!running) return
-    acc += ((now - last) / 1000) * TIMER_HZ
+    if (player.paused || frozen()) {
+      last = now
+      acc = 0
+      if (stepMode && fe.mode !== 'level') setStepMode(false) // the level ended
+      if (!(stepMode && player.consumeStep())) { requestAnimationFrame(loop); return }
+      acc = fe.mode === 'level' ? MIN_TICKS : 1 // exactly one step
+    }
+    const speed = player.speed
+    acc += ((now - last) / 1000) * TIMER_HZ * speed
     last = now
-    if (acc > 12) acc = 12
+    // at most ~3 display frames of catch-up, and a time budget so 8x stays responsive
+    const cap = Math.max(12, 3 * MIN_TICKS * speed)
+    if (acc > cap) acc = cap
     let ran = 0
     for (;;) {
       const need = fe.mode === 'level' ? MIN_TICKS : 1
-      if (acc < need || ran >= 8) break
-      const input = { mouse: { x: mouse.x, y: mouse.y, buttons: mouse.buttons | mouse.pressed }, keys, ticks: MIN_TICKS }
-      mouse.pressed = 0
-      keys = []
+      if (acc < need || ran >= 8 * speed || (ran && performance.now() - now > 14)) break
+      const input = { ...player.takeInput(), ticks: MIN_TICKS }
       let r
+      const t0 = performance.now()
       try {
         r = fe.step(input)
       } catch (err) {
-        running = false
-        setStatus(`stopped: ${err.constructor.name}: ${err.message}`, true)
         console.error(err)
-        draw()
+        player.present(fe.image())
+        failed(`${err.constructor.name}: ${err.message}`)
         return
       }
+      workMs = workMs * 0.95 + (performance.now() - t0) * 0.05
       acc -= need
+      if (stepMode) acc = 0
       ran++
+      frames++
       if (sound) sound.consume(fe.fe.driverLog)
       fe.fe.driverLog.length = 0
       if (r.done) {
         running = false
-        draw()
-        setStatus('the game has exited (Exit) - press Start to run it again')
+        player.setRunning(false)
+        player.present(fe.image())
+        player.setNow('Lemmings 2: The Tribes', 'The game has exited')
+        player.overlay(h('div.ov-card', h('h2', 'Thanks for playing'), h('p', 'The game has exited (Exit on the title screen).'), h('div.actions', h('button.btn.primary.lg', { on: { click: start } }, icon('play'), 'Play again'))))
         return
       }
     }
-    if (ran) draw()
-    const mode = fe.mode === 'level' ? `level ${fe.fe.level?.level ?? ''}` : fe.mode
+    if (ran) player.present(fe.image())
+    const lv = fe.mode === 'level' ? fe.fe.level?.level : null
+    const mode = `${fe.mode}:${lv ?? ''}`
     if (mode !== lastMode) {
       lastMode = mode
-      infoEl.textContent = `mode: ${fe.mode}${fe.mode === 'level' ? '' : ''}\n${fe.fe.events.filter((e) => !e.startsWith('print')).slice(-6).join('\n')}`
+      if (lv != null) { const n = nameOf(lv); player.setNow(n?.name ?? `Level ${lv}`, `${n?.tribe ?? ''} tribe · level ${String(lv).padStart(3, '0')}`) } else player.setNow('Lemmings 2: The Tribes', MODE_NAMES[fe.mode] ?? fe.mode)
+    }
+    if (now - fpsT >= 1000) {
+      fps = (frames * 1000) / (now - fpsT || 1)
+      frames = 0
+      fpsT = now
+      if (player.infoOpen) {
+        player.info([
+          ['Running', h('dl.kv', h('dt', 'mode'), h('dd', stepMode ? `${MODE_NAMES[fe.mode] ?? fe.mode} (frame step)` : MODE_NAMES[fe.mode] ?? fe.mode), h('dt', 'steps / s'), h('dd', fps.toFixed(1)), h('dt', 'JS per step'), h('dd', `${workMs.toFixed(2)} ms`), h('dt', 'speed'), h('dd', `${speed}×`), h('dt', 'sound'), h('dd', CARDS.find((c) => c[0] === player.settings.card)?.[1] ?? '-'))],
+          ['Recent events', h('div.events', fe.fe.events.filter((e) => !e.startsWith('print')).slice(-12).join('\n') || '-')],
+          sound?.errors.length ? ['Sound errors', h('div.events', sound.errors.slice(-4).join('\n'))] : null,
+          ['About', h('p.muted', { style: { margin: 0, fontSize: '12px' } }, 'The original game code (L2.RKO ColdStart, the .GAL menus, PROCESS.RKO, VGA.RKO) transcribed to JavaScript and verified against the original machine code. Saves are kept in this browser.')],
+        ])
+      }
     }
     requestAnimationFrame(loop)
   }
 
-  const toScreen = (e) => {
-    const r = canvas.getBoundingClientRect()
-    mouse.x = Math.min(320, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * 320)))
-    mouse.y = Math.min(200, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * 200)))
+  // ---- frame step, fast forward (page hotkeys, in a level only: the menus use the keyboard for names)
+  let stepMode = false
+  let savesOpen = false
+  const frozen = () => stepMode || savesOpen
+  const inLevel = () => running && fe?.mode === 'level'
+  const stepBadge = h('div.l2-stepbadge', { hidden: true, role: 'status' },
+    h('b', 'Frame step'), h('span', h('kbd', '.'), ' next step'), h('span', h('kbd', 'Space'), ' resume'))
+  player.stage.append(stepBadge)
+  function setStepMode(on) {
+    stepMode = on
+    stepBadge.hidden = !on
+    if (on) player.holdSpeed(0)
   }
-  window.addEventListener('mousemove', (e) => { if (running) toScreen(e) })
-  canvas.addEventListener('mousedown', (e) => {
-    e.preventDefault()
-    canvas.focus()
-    toScreen(e)
-    const b = e.button === 0 ? 1 : e.button === 2 ? 2 : 0
-    mouse.buttons |= b
-    mouse.pressed |= b
-  })
-  window.addEventListener('mouseup', (e) => { mouse.buttons &= ~(e.button === 0 ? 1 : e.button === 2 ? 2 : 0) })
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-  canvas.addEventListener('keydown', (e) => {
-    const sc = scancodes[e.code]
-    if (sc === undefined || !running) return
-    e.preventDefault()
-    if (!e.repeat) keys.push(sc)
-  })
-  canvas.addEventListener('keyup', (e) => { const sc = scancodes[e.code]; if (sc !== undefined && running) { e.preventDefault(); keys.push(sc | 0x80) } })
-  document.addEventListener('visibilitychange', () => {
-    if (!audioCtx) return
-    if (document.hidden) audioCtx.suspend()
-    else if (running) audioCtx.resume()
-  })
+  // the same keys and ids as the single-level page (play.js), so remapping carries over
+  player.addHotkey({ id: 'fastforward', code: 'Tab', keyLabel: 'Tab', label: 'Fast forward ×6 while held (in a level)', when: inLevel, down: () => { if (!stepMode) player.holdSpeed(6) }, up: () => player.holdSpeed(0) })
+  player.addHotkey({ id: 'framestep', code: 'Period', keyLabel: '.', label: 'Step one frame (enters frame-step mode)', when: inLevel, down: () => { if (!stepMode) setStepMode(true); else player.requestStep() } })
+  player.addHotkey({ id: 'stepresume', code: 'Space', keyLabel: 'Space', label: 'Resume from frame-step mode', when: () => inLevel() && stepMode, down: () => setStepMode(false) })
+  player.addHotkey({ id: 'stepresume2', code: 'Enter', when: () => inLevel() && stepMode, down: () => setStepMode(false) })
 
-  const btn = $('play-start')
-  const restart = document.createElement('button')
-  restart.textContent = 'Start'
-  btn.parentNode.insertBefore(restart, btn)
-  restart.onclick = start
-  cardSel.addEventListener('change', start)
-  await start()
+  // ---- saves: the dock's Saves dialog (the start card shows the same panel)
+  const panelOpts = {
+    storage,
+    readModule: store.readModule,
+    readFile: store.readFile,
+    levelName: (n) => nameOf(n)?.name ?? null,
+    running: () => running,
+    restart: () => start(),
+  }
+  function showSaves() {
+    savesOpen = true
+    const p = savesPanel(panelOpts)
+    const m = modal('Saves & tribe map', p.el, { onClose: () => { savesOpen = false; last = performance.now() } })
+    m.el.style.width = 'min(1120px, 100%)'
+  }
+  player.addDockItem(h('button.btn.ghost', { title: 'Saves & tribe map', on: { click: (e) => { showSaves(); if (e.detail) e.currentTarget.blur() } } }, icon('archive'), h('span', 'Saves')))
+
+  player.onRestart = async () => {
+    if (running && !(await confirmDialog('Restart the game?', 'You go back to the title screen. Progress since your last save is lost.', { ok: 'Restart' }))) return
+    start()
+  }
+  player.onSettings = (key) => {
+    if (key === 'card' && running) toast(`${CARDS.find((c) => c[0] === player.settings.card)?.[1]} takes effect when the game restarts`, { action: { label: 'Restart now', run: () => player.onRestart() } })
+  }
+
+  // the start screen: the sound card choice, and the click that lets the page make sound
+  const autostart = new URLSearchParams(location.search).has('autostart')
+  if (autostart) { start(); return }
+  const seg = h('div.seg', CARDS.map(([id, label]) => {
+    const b = h('button', { 'aria-pressed': String(player.settings.card === id) }, label)
+    b.onclick = () => { player.setSetting('card', id); for (const x of seg.children) x.setAttribute('aria-pressed', String(x === b)) }
+    return b
+  }))
+  const go = () => { player.overlay(loadingCard('Starting…')); start() }
+  player.setNow('Lemmings 2: The Tribes', 'Ready')
+  const panel = savesPanel(panelOpts)
+  player.overlay(h('div.ov-card.l2-start',
+    h('div.l2-start-head',
+      h('button.big-play', { title: 'Start the game', 'aria-label': 'Start the game', on: { click: go } }, icon('play')),
+      h('div.l2-start-title',
+        h('h2', 'Lemmings 2: The Tribes'),
+        h('p', 'The original 1993 game, running from its title screen.'),
+        h('p.fine', 'Press Enter to start · controls under ', h('b', '?'), ' in the dock')),
+      h('div.l2-start-sound', h('span.muted', 'Sound'), seg)),
+    panel.el), { onKey: (e) => { if (e.key === 'Enter' && !e.target.closest?.('button, select, a, input')) { e.preventDefault(); go() } } })
 }
+
+const START_CSS = `
+.overlay:has(> .l2-start) { container-type: size; }
+.ov-card.l2-start { box-sizing: border-box; width: min(1180px, calc(100cqw - 24px)); max-width: none; max-height: calc(100cqh - 24px); overflow: auto; padding: 18px 24px 20px; text-align: left; }
+.l2-start-head { display: flex; align-items: center; gap: 18px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.l2-start-head .big-play { width: 56px; height: 56px; margin: 0 4px 0 6px; flex: none; }
+.l2-start-head .big-play svg { width: 24px; height: 24px; }
+.l2-start .l2-col-head { margin-bottom: 8px; }
+.l2-start-title { flex: 1; min-width: 0; }
+.l2-start-title h2 { margin: 0 0 3px; }
+.l2-start-title p { margin: 0; }
+.ov-card.l2-start .l2-start-title .fine { margin-top: 4px; }
+.l2-start-sound { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
+.ov-card.l2-start .l2-start-sound .seg { margin-top: 0; }
+.l2-stepbadge { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; gap: 12px; align-items: center; padding: 6px 12px; border-radius: 999px; background: rgba(16, 18, 22, .86); border: 1px solid var(--border-strong); box-shadow: var(--shadow-s); font-size: 12px; color: var(--text-2); pointer-events: none; }
+.l2-stepbadge b { color: var(--warn); font-weight: 650; }
+.l2-stepbadge kbd { margin-right: 2px; }
+@media (max-width: 700px) { .l2-start-head { flex-wrap: wrap; gap: 14px; } .l2-start-sound { align-items: flex-start; width: 100%; } .ov-card.l2-start { padding: 16px 14px; } }
+`
+if (typeof document !== 'undefined' && !document.getElementById('l2-start-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'l2-start-css', textContent: START_CSS }))

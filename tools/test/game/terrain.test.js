@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildTerrain, testTerrainBit } from '../../src/game/world/terrain.js'
 import { loadLevelAndStyle } from './gameTestUtil.js'
+import { makeCell } from '../../src/lib/level.js'
 
 const TILE_W = 16
 const TILE_H = 8
@@ -10,15 +11,18 @@ function solidTile(index) {
 }
 
 describe('buildTerrain: synthetic fg/bg behavior', () => {
-  // 2 tiles wide, 2 tiles tall: (0,0) real foreground, (1,0) real background,
-  // (0,1)/(1,1) padding/invalid (neither 0x0000 nor 0x4000 modifier).
+  // a 2x2-cell map: (0,0) foreground, (1,0) background, (0,1) steel (solid), (1,1) a tile
+  // index past the style's tiles (skipped); two leftover cells after the map, never drawn
   const level = {
     terrainStride: 2,
+    rows: 2,
     terrain: [
-      { background: false, rawModifier: 0x0000, pieceId: 0 }, // foreground
-      { background: true, rawModifier: 0x4000, pieceId: 1 }, // background
-      { background: false, rawModifier: 0x1234, pieceId: 0 }, // invalid/padding
-      { background: true, rawModifier: 0x1234, pieceId: 1 }, // invalid/padding
+      makeCell(0x0000, 0), // foreground
+      makeCell(0x4000, 1), // background
+      makeCell(0x1000, 0), // steel
+      makeCell(0x0000, 0x3ff), // no such tile
+      makeCell(0x0000, 1), // leftover
+      makeCell(0x0000, 1), // leftover
     ],
   }
   const style = { tiles: [solidTile(3), solidTile(4)], palette: [[0, 0, 0]] }
@@ -36,15 +40,17 @@ describe('buildTerrain: synthetic fg/bg behavior', () => {
     expect(terrain.framebuffer.pixels[TILE_W]).toBe(4) // (16,0) - background tile's own color
   })
 
-  it('marks only the foreground tile solid in the collision mask (documented open assumption)', () => {
+  it('marks foreground and steel solid, background not (DrawPlaneMask)', () => {
     expect(terrain.mask[0]).toBe(1) // under the foreground tile
     expect(terrain.mask[TILE_W]).toBe(0) // under the background tile - drawn, but not solid
+    expect(terrain.mask[TILE_H * terrain.width]).toBe(1) // steel
+    expect(terrain.framebuffer.pixels[TILE_H * terrain.width]).toBe(3)
   })
 
-  it('leaves padding/invalid slots untouched (still index 0, not solid)', () => {
-    const paddingRowStart = TILE_H * terrain.width // row 1 starts here
-    expect(terrain.framebuffer.pixels[paddingRowStart]).toBe(0)
-    expect(terrain.mask[paddingRowStart]).toBe(0)
+  it('skips missing tiles and draws only the map rows', () => {
+    expect(terrain.framebuffer.pixels[TILE_H * terrain.width + TILE_W]).toBe(0)
+    expect(terrain.mask[TILE_H * terrain.width + TILE_W]).toBe(0)
+    expect(terrain.height).toBe(2 * TILE_H)
   })
 
   it('testTerrainBit matches the mask array and is false out of bounds', () => {
@@ -62,7 +68,7 @@ describe('buildTerrain: against a real level', () => {
 
   it('produces a plausible-sized buffer matching terrainStride/terrain length', () => {
     expect(terrain.width).toBe(level.terrainStride * TILE_W)
-    expect(terrain.tileRows).toBe(Math.floor(level.terrain.length / level.terrainStride))
+    expect(terrain.tileRows).toBe(level.rows)
     expect(terrain.height).toBeGreaterThan(0)
   })
 
@@ -80,5 +86,51 @@ describe('buildTerrain: against a real level', () => {
     }
     expect(maskCount).toBeGreaterThan(0)
     expect(maskCount).toBeLessThanOrEqual(nonZeroCount)
+  })
+})
+
+// The authoritative check: the original setup's collision bitmap (PMASK, built by VGA.RKO's
+// DrawPlaneMask from the map cells) against buildTerrain's mask from the level file, wherever the
+// map cell still holds the file's words (CreateObjectList stamps object pieces into some cells).
+describe('buildTerrain: mask = the game\'s PMASK', async () => {
+  const { readAsset } = await import('../testutil.js')
+  const { readGameFile } = await import('./l2/harness.js')
+  const { createPlaySession } = await import('../../src/game/playcore.js')
+  const { parseLevel } = await import('../../src/lib/level.js')
+  const { pmaskInfo, pmaskSolid, mapInfo, readCell } = await import('../../src/game/debug/model.js')
+  it.each([...Array(120).keys(), 904, 906, 908, 910])('level %i', (n) => {
+    const name = `LEVELS/LEVEL${String(n).padStart(3, '0')}.DAT`
+    const level = parseLevel(readAsset(name))
+    const { style } = loadLevelAndStyle(name)
+    const terrain = buildTerrain(level, style)
+    const s = createPlaySession({ readModule: (x) => readAsset(`${x}.RKO`), readFile: readGameFile, level: n })
+    const { m } = s
+    const info = pmaskInfo(m)
+    const mp = mapInfo(m)
+    expect(mp.cols).toBe(level.cols)
+    expect(mp.rows).toBe(level.rows)
+    // DrawPlaneMask fills only the rows the view can reach: from scrollMinY + 16, (scrollMaxY +
+    // A0h - scrollMinY) >> 3 cell rows (MAP+16h / +1Ah); everything else stays clear
+    const sMin = (m.s16(m.at.MAP + 0x16) << 16) >> 16
+    const sMax = (m.s16(m.at.MAP + 0x1a) << 16) >> 16
+    const y0 = sMin + 16
+    const y1 = y0 + (((sMax + 0xa0 - sMin) & 0xffff) >>> 3) * 8
+    let compared = 0
+    for (let row = 0; row < level.rows; row++) {
+      for (let col = 0; col < level.cols; col++) {
+        const fileCell = level.terrain[row * level.cols + col]
+        const c = readCell(m, col, row, mp)
+        if (c.w0 !== fileCell.flags || c.w1 !== fileCell.word1) continue
+        for (let y = row * 8; y < row * 8 + 8; y++) {
+          if (y >= info.height || y < y0 || y >= y1) continue
+          for (let x = col * 16; x < col * 16 + 16; x++) {
+            const want = pmaskSolid(m, x, y, info) ? 1 : 0
+            if (terrain.mask[y * terrain.width + x] !== want) throw new Error(`mask differs at ${x},${y} (cell ${col},${row} ${fileCell.flags.toString(16)})`)
+            compared++
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(10000)
   })
 })
