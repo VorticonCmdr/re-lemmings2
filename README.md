@@ -1,6 +1,6 @@
 # Lemmings 2: The Tribes - reverse engineering and browser port
 
-**Play it: <https://vorticoncmdr.github.io/re-lemmings2/>** (bring your own copy of the game, see below)
+**Play it: <https://www.decompile.tools/re-lemmings2/>** (bring your own copy of the game, see below)
 
 This repository takes apart *Lemmings 2: The Tribes* (DOS, Psygnosis 1993) and puts it back together
 in the browser:
