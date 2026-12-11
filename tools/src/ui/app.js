@@ -15,7 +15,7 @@ import { parsePointer, parsePanel, parseIcons } from '../lib/raw.js'
 import { readIffPalette, EXTERNAL_PALETTES } from '../lib/palette.js'
 import { planarToLinear } from '../lib/planar.js'
 import { parseGal } from '../lib/gal.js'
-import { renderDriverTune, renderDriverSfx, renderSbSample, TUNE_NAMES, TUNE_COUNT, SFX_COUNT as ADLIB_SFX_COUNT } from '../game/platform/audioOffline.js'
+import { renderDriverSfx, renderSbSample, TUNE_NAMES, TUNE_COUNT, SFX_COUNT as ADLIB_SFX_COUNT } from '../game/platform/audioOffline.js'
 import { readSampleBank } from '../game/platform/audioEngine.js'
 import { renderSong as renderBeepSong, renderSfx as renderBeepSfx } from '../lib/beepPlayer.js'
 import { constants as beepConstants, INTRO as BEEP_INTRO } from '../lib/beepDriver.js'
@@ -39,6 +39,29 @@ import { objectFrames, renderLevel, cellKind, paletteGrid } from './levelview.js
 // ---------------------------------------------------------------------------------------------
 // shell
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Tunes play once, up to where they loop (the simulators' `untilLoop`); 200 s caps a tune whose loop
+ * they do not see (the longest AdLib tune runs 190 s before it loops).
+ */
+const TUNE_ONCE = { untilLoop: true, maxSeconds: 200, maxOuterTicks: 200 * 70 }
+
+let musicWorker = null
+let musicJob = 0
+/** renderDriverTune in a worker: a whole tune is minutes of emulated driver ticks */
+function renderTuneInWorker(bin, tune) {
+  musicWorker ??= new Worker(new URL('./music.worker.js', import.meta.url), { type: 'module' })
+  const id = ++musicJob
+  return new Promise((resolve, reject) => {
+    const on = (e) => {
+      if (e.data.id !== id) return
+      musicWorker.removeEventListener('message', on)
+      if (e.data.error) reject(new Error(e.data.error)); else resolve(e.data.r)
+    }
+    musicWorker.addEventListener('message', on)
+    musicWorker.postMessage({ id, bin, tune })
+  })
+}
 
 const layout = $('#layout')
 const sidebar = $('#sidebar')
@@ -670,7 +693,7 @@ const levelsTab = {
     const P = this.style.palette
     if (hit.kind === 'object') {
       const { o, obj } = hit.box
-      const of = objectFrames(this.style, obj)
+      const of = objectFrames(this.style, obj, 64, { placement: o })
       this.baseDetails(card(`Object slot ${hit.box.idx}`, [animPreview(of.frames, P, { fps: 12 }), kv([['style object', o.objectId], ['type', obj.type], ['position', `${o.x}, ${o.y}`], ...Object.entries(o).filter(([k]) => !['objectId', 'x', 'y'].includes(k)).map(([k, v]) => [k, v])])]))
     } else {
       const e = hit.entry
@@ -907,8 +930,8 @@ const musicTab = {
     const i = Number(n)
     const T = (r, info, caveat) => ({ samples: r.samples, sampleRate: r.sampleRate, info, caveat })
     switch (kind) {
-      case 'adlib-tune': { const r = renderDriverTune(await bytesOf(ADLIB_BIN_URL), i, { seconds: 30 }); return T(r, [['used for', TUNE_NAMES[i]], ['driver calls', `AH=0, AH=2 AL=${hex(i)}h, then AH=3 × ${r.ticks}`], ['tempo', r.tempo], ['OPL2 writes', r.writes], ['rendered', '30 s (tunes loop)']], 'The original ADLIB.BIN driver code running in the x86 emulator, into the port\'s OPL2 core.') }
-      case 'introad-tune': { const r = renderDriverTune(await bytesOf(INTROAD_BIN_URL), 0, { seconds: 20 }); return T(r, [['driver calls', `AH=0, AH=2 AL=0, then AH=3 × ${r.ticks}`], ['tempo', r.tempo], ['OPL2 writes', r.writes]], 'INTROAD.BIN: the AdLib driver repacked with the intro tune.') }
+      case 'adlib-tune': { const r = await renderTuneInWorker(await bytesOf(ADLIB_BIN_URL), i); return T(r, [['used for', TUNE_NAMES[i]], ['driver calls', `AH=0, AH=2 AL=${hex(i)}h, then AH=3 × ${r.ticks}`], ['tempo', r.tempo], ['OPL2 writes', r.writes], ['rendered', r.loops ? 'once through, up to where it loops' : 'to its end']], 'The original ADLIB.BIN driver code running in the x86 emulator, into the port\'s OPL2 core.') }
+      case 'introad-tune': { const r = await renderTuneInWorker(await bytesOf(INTROAD_BIN_URL), 0); return T(r, [['driver calls', `AH=0, AH=2 AL=0, then AH=3 × ${r.ticks}`], ['tempo', r.tempo], ['OPL2 writes', r.writes]], 'INTROAD.BIN: the AdLib driver repacked with the intro tune.') }
       case 'adlib-sfx': { const r = renderDriverSfx(await bytesOf(ADLIB_BIN_URL), i); return T(r, [['effect', `${hex(i)}h ${SFX_LABELS[i] ?? ''}`], ['driver calls', `AH=0, AH=0Eh AL=${hex(i)}h, then AH=3 per tick`], ['active ticks', `${r.active} (${(r.active / 70.086).toFixed(2)} s)`], ['OPL2 writes', r.writes]], 'A synthesized effect from ADLIB.BIN, played on the OPL2\'s SFX channel.') }
       case 'introad-sfx': { const r = renderDriverSfx(await bytesOf(INTROAD_BIN_URL), i); return T(r, [['effect', `${hex(i)}h (IntroPlayFX id ${hex(i + 0x36)}h)`], ['active ticks', `${r.active}`], ['OPL2 writes', r.writes]], 'An intro-sequence effect from INTROAD.BIN.') }
       case 'voc': {
@@ -920,15 +943,15 @@ const musicTab = {
         const r = block && block.codec === 0 ? renderSbSample(block) : { samples: pcm8ToFloat32(e.pcm), sampleRate: e.sampleRate }
         return T(r, [['first block', block ? `${block.pcm.length} bytes, time constant ${block.timeConstant}` : '-'], ['sound blocks', e.blocks.filter((b) => b.type === 1).length], ['silences', e.blocks.filter((b) => b.type === 3).length]], 'Exact digitized PCM from SBLAST.VOC, as SBLAST.BIN plays it (the first block).')
       }
-      case 'beep-song': { const r = renderBeepSong(await bytesOf(BEEP_BIN_URL), 0, { maxSeconds: 30 }); return T(r, [['tempo', r.schedule.tempo], ['events', r.schedule.events.length]], 'PC speaker square wave from BEEP.BIN\'s tracker.') }
-      case 'introbp-tune': { const r = renderBeepSong(await bytesOf(INTROBP_BIN_URL), 0, { ...BEEP_INTRO, maxSeconds: 20 }); return T(r, [['tempo', r.schedule.tempo]], 'INTROBP.BIN on the PC speaker.') }
+      case 'beep-song': { const r = renderBeepSong(await bytesOf(BEEP_BIN_URL), 0, TUNE_ONCE); return T(r, [['tempo', r.schedule.tempo], ['events', r.schedule.events.length]], 'PC speaker square wave from BEEP.BIN\'s tracker.') }
+      case 'introbp-tune': { const r = renderBeepSong(await bytesOf(INTROBP_BIN_URL), 0, { ...BEEP_INTRO, ...TUNE_ONCE }); return T(r, [['tempo', r.schedule.tempo]], 'INTROBP.BIN on the PC speaker.') }
       case 'beep-sfx': { const r = renderBeepSfx(await bytesOf(BEEP_BIN_URL), i); return T(r, [['PIT divisor', r.schedule.sfx.reloadPitch], ['duration', `${r.schedule.durationSeconds.toFixed(2)} s`]], 'PC speaker effect (simplified envelope).') }
-      case 'tandy-song': { const r = renderTandySong(await bytesOf(TANDY_BIN_URL), i, { maxSeconds: 30 }); return T(r, [['tempo', r.schedule.tempo], ['register writes', r.schedule.events.length]], 'Tandy 3-voice PSG (fixed volume: the per-note envelope is not modelled).') }
-      case 'introty-tune': { const r = renderTandySong(await bytesOf(INTROTY_BIN_URL), 0, { ...TANDY_INTRO, maxSeconds: 20 }); return T(r, [['tempo', r.schedule.tempo]], 'INTROTY.BIN on the Tandy PSG.') }
+      case 'tandy-song': { const r = renderTandySong(await bytesOf(TANDY_BIN_URL), i, TUNE_ONCE); return T(r, [['tempo', r.schedule.tempo], ['register writes', r.schedule.events.length]], 'Tandy 3-voice PSG (fixed volume: the per-note envelope is not modelled).') }
+      case 'introty-tune': { const r = renderTandySong(await bytesOf(INTROTY_BIN_URL), 0, { ...TANDY_INTRO, ...TUNE_ONCE }); return T(r, [['tempo', r.schedule.tempo]], 'INTROTY.BIN on the Tandy PSG.') }
       case 'roland-song':
       case 'introrl-tune': {
         const intro = kind === 'introrl-tune'
-        const { events, tempo, durationSeconds } = simulateRolandSong(await bytesOf(intro ? INTRORL_BIN_URL : ROLAND_BIN_URL), intro ? 0 : i, { ...(intro ? ROLAND_INTRO : {}), maxSeconds: 60 })
+        const { events, tempo, durationSeconds } = simulateRolandSong(await bytesOf(intro ? INTRORL_BIN_URL : ROLAND_BIN_URL), intro ? 0 : i, { ...(intro ? ROLAND_INTRO : {}), ...TUNE_ONCE })
         const midi = buildStandardMidiFile(events)
         return { midi, name: intro ? 'introrl-tune.mid' : `roland-song-${i}.mid`, info: [['tempo', tempo], ['duration', `${durationSeconds.toFixed(2)} s`], ['MIDI events', events.length], ['file size', `${midi.length} bytes`]], caveat: 'The MT-32 driver\'s note / controller / program stream as a Standard MIDI File. It needs a real MT-32 or an emulator for the intended sound.' }
       }

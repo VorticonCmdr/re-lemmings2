@@ -43,7 +43,7 @@ export function newLevel(style, { style: tribe, sizeCode, name = 'New level', te
   const place = (type, cx, bottom) => {
     const id = firstObjectOfType(style, type)
     if (id < 0) return
-    const of = objectFrames(style, style.objects[id], 1, { visibleOnly: true })
+    const of = objectFrames(style, style.objects[id], 1)
     const x = snap(cx - of.width / 2 - (of.x0 ?? 0), CELL_W)
     const y = snap(bottom - of.height - (of.y0 ?? 0), CELL_H)
     const slot = level.objects.findIndex((o) => o.objectId === 0xffff)

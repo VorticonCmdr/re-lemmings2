@@ -186,7 +186,7 @@ export function mountPalette(root, ed) {
       if (!items.length) continue
       out.push(h('div.pal-label', g))
       out.push(h('div.pal-objs', items.map(({ def, id, name }) => {
-        const of = objectFrames(style, def, 32, { visibleOnly: true })
+        const of = objectFrames(style, def, 32)
         const c = fitCanvas(frameCanvas(style, of, 0), 96, 64, 2)
         animated.push({ c, of })
         return h('button.pal-obj', { class: ed.objectBrush === id ? 'on' : '', 'data-obj': id, title: `${name} · style object ${id}${of.frames.length > 1 ? ` · ${of.frames.length} frames` : ''}`, on: { click: () => ed.setObjectBrush(id) } },

@@ -65,4 +65,11 @@ describe('tandyDriver: simulateSong', () => {
     const b = simulateSong(bytes, 0, { maxSeconds: 8 })
     expect(a.events).toEqual(b.events)
   })
+
+  it('untilLoop stops where the pattern lists jump back (the same length as ADLIB.BIN\'s tune)', () => {
+    const r = simulateSong(readAsset('MUSIC/TANDY.BIN'), 12, { untilLoop: true, maxSeconds: 600, maxOuterTicks: 1e9 })
+    expect(r.loops).toBe(true)
+    expect(r.durationSeconds).toBeCloseTo(76.7, 0)
+    expect(r.events.at(-1).time).toBeLessThan(r.durationSeconds)
+  })
 })

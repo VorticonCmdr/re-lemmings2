@@ -193,7 +193,7 @@ export function mountPanel(root, ed) {
     let c = thumbCache.get(key)
     if (!c) {
       const def = ed.style.objects[id]
-      const of = def ? objectFrames(ed.style, def, 1, { visibleOnly: true }) : { frames: [] }
+      const of = def ? objectFrames(ed.style, def, 1) : { frames: [] }
       c = document.createElement('canvas')
       const f = of.frames[0]
       c.width = f?.width ?? 1; c.height = f?.height ?? 1
@@ -274,7 +274,7 @@ export function mountPanel(root, ed) {
     const labelV = def?.type === 0 ? 'Chain links' : ax.y ? 'Repeat down' : 'Extra count V'
     const eh = stepper({ min: 0, max: 99, value: o.extendHorizontal, width: 44, onCommit: (v) => setObj({ extendHorizontal: v }, labelH, `eh${slot}`) })
     const ev = stepper({ min: 0, max: 99, value: o.extendVertical, width: 44, onCommit: (v) => setObj({ extendVertical: v }, labelV, `ev${slot}`) })
-    const of = def ? objectFrames(ed.style, def, 32, { visibleOnly: true }) : { frames: [] }
+    const of = def ? objectFrames(ed.style, def, 32) : { frames: [] }
     const art = h('div.psel-art')
     if (of.frames.length) {
       const c = document.createElement('canvas')

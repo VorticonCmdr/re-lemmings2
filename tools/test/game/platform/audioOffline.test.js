@@ -55,6 +55,19 @@ describe('audioOffline', () => {
     expect(renderDriverSfx(INTROAD_BIN, 0x19, { tail: 0 }).active).toBe(0) // AL >= 19h ignored
   })
 
+  it('without a length a tune plays once, to where its pattern lists jump back; a fanfare to its end', { timeout: 60000 }, () => {
+    const ending = renderDriverTune(ADLIB_BIN, 0x0c)
+    expect(ending.loops).toBe(true)
+    expect(ending.ticks / 70.086).toBeCloseTo(76.5, 0)
+    // the next pass starts where this one ends: the same notes as the tune's start
+    const start = renderDriverTune(ADLIB_BIN, 0x0c, { seconds: 1 }).ticks
+    expect(ending.ticks).toBeGreaterThan(start)
+    const fanfare = renderDriverTune(ADLIB_BIN, 0x0e)
+    expect(fanfare.loops).toBe(false)
+    expect(fanfare.ticks / 70.086).toBeGreaterThan(2)
+    expect(fanfare.ticks / 70.086).toBeLessThan(5)
+  })
+
   it('tune names follow PROCESS StyleHatchTuneTable (0x171)', () => {
     const code = parseRko(readAsset('PROCESS.RKO')).code
     const styles = ['Classic', 'Beach', 'Cavelems', 'Circus', 'Egyptian', 'Highland', 'Medieval', 'Outdoor', 'Polar', 'Shadow', 'Space', 'Sports']

@@ -205,7 +205,7 @@ function processStream(bytes, ch, state, emit) {
  * message: 2 bytes for Program Change, 3 for Note On/Off/CC/Pitch Bend).
  * Same documented outer-tick-rate assumption as `adlibDriver.js`.
  */
-export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, includeSysex = true, songTableBase, songCount } = {}) {
+export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, untilLoop = false, includeSysex = true, songTableBase, songCount } = {}) {
   const songs = readSongTable(bytes, { songTableBase, songCount })
   const song = songs[songIndex]
   if (!song) throw new RangeError(`invalid song index ${songIndex}`)
@@ -224,6 +224,9 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
     transpose: 0,
     stopped: false,
   }))
+  // channels whose pattern list has several entries (one-pattern channels repeat it all along)
+  const multi = song.channels.map((c) => readWord(bytes, c.anchorAddr + 2) !== 0)
+  let loops = false
   const state = { globalTranspose: 0, tempo: song.tempo }
   const events = includeSysex ? [{ time: 0, bytes: MT32_MASTER_VOLUME_SYSEX }] : []
   let tempoAcc = 0
@@ -238,6 +241,7 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
     const overflow = prevAcc + state.tempo >= 256
     if (overflow) {
       const time = tick * outerDt
+      const before = channels.map((c) => c.loopB)
       let stopAll = false
       for (const ch of channels) {
         if (ch.stopped) continue
@@ -249,13 +253,19 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
         if (result.stopAll) stopAll = true
       }
       if (stopAll) channels.forEach((c) => (c.stopped = true))
+      // the tune is over where two or more pattern lists jump back together (82h wrap or 88h)
+      if (untilLoop && channels.filter((c, k) => multi[k] && c.loopB < before[k]).length >= 2) {
+        loops = true
+        while (events.length && events.at(-1).time >= time) events.pop()
+        break
+      }
     }
     if (channels.every((c) => c.stopped)) {
       tick++
       break
     }
   }
-  return { tempo: song.tempo, events, durationSeconds: tick * outerDt }
+  return { tempo: song.tempo, events, durationSeconds: tick * outerDt, loops }
 }
 
 export const constants = {

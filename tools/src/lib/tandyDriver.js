@@ -270,7 +270,7 @@ function processNoiseStream(bytes, ch, state, emit) {
  * chip has no addressable registers, just a stream of command bytes).
  * Same documented outer-tick-rate assumption as `adlibDriver.js`.
  */
-export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, songTableBase, songCount, pitchTable = PITCH_TABLE } = {}) {
+export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, untilLoop = false, songTableBase, songCount, pitchTable = PITCH_TABLE } = {}) {
   const songs = readSongTable(bytes, { songTableBase, songCount })
   const song = songs[songIndex]
   if (!song) throw new RangeError(`invalid song index ${songIndex}`)
@@ -286,6 +286,9 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
   }))
   // AH=2 (song load) always resets [0xE1] to 0 before any special command can change it - the file's
   // own raw byte there is meaningless static data, not a real initial value (see `GLOBAL_TRANSPOSE`).
+  // channels whose pattern list has several entries (one-pattern channels repeat it all along)
+  const multi = song.channels.map((c) => readWord(bytes, c.anchorAddr + 2) !== 0)
+  let loops = false
   const state = { globalTranspose: 0, tempo: song.tempo, pitchTable }
   const events = []
   let tempoAcc = 0
@@ -300,6 +303,7 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
     const overflow = prevAcc + state.tempo >= 256
     if (overflow) {
       const time = tick * outerDt
+      const before = channels.map((c) => c.loopB)
       let stopAll = false
       for (let ci = 0; ci < channels.length; ci++) {
         const ch = channels[ci]
@@ -312,13 +316,19 @@ export function simulateSong(bytes, songIndex, { outerTickHz = 70, maxOuterTicks
         if (result.stopAll) stopAll = true
       }
       if (stopAll) channels.forEach((c) => (c.stopped = true))
+      // the tune is over where two or more pattern lists jump back together (82h wrap or 88h)
+      if (untilLoop && channels.filter((c, k) => multi[k] && c.loopB < before[k]).length >= 2) {
+        loops = true
+        while (events.length && events.at(-1).time >= time) events.pop()
+        break
+      }
     }
     if (channels.every((c) => c.stopped)) {
       tick++
       break
     }
   }
-  return { tempo: song.tempo, events, durationSeconds: tick * outerDt }
+  return { tempo: song.tempo, events, durationSeconds: tick * outerDt, loops }
 }
 
 export const constants = {

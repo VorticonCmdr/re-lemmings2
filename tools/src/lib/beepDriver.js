@@ -223,7 +223,7 @@ function processStream(bytes, ch, state, emit) {
  * `adlibDriver.js`'s `simulateSong` - the real game-side call frequency into
  * `AH=3` wasn't resolved this session either.
  */
-export function simulateSong(bytes, songIndex = 0, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, songTableBase } = {}) {
+export function simulateSong(bytes, songIndex = 0, { outerTickHz = 70, maxOuterTicks = 20000, maxSeconds = null, untilLoop = false, songTableBase } = {}) {
   const songs = readSongTable(bytes, { songTableBase })
   const song = songs[songIndex]
   if (!song) throw new RangeError(`invalid song index ${songIndex}`)
@@ -240,6 +240,9 @@ export function simulateSong(bytes, songIndex = 0, { outerTickHz = 70, maxOuterT
     instrument: 0,
     stopped: false,
   }))
+  // channels whose pattern list has several entries (one-pattern channels repeat it all along)
+  const multi = song.channels.map((c) => readWord(bytes, c.anchorAddr + 2) !== 0)
+  let loops = false
   const state = { globalTranspose: 0, tempo: song.tempo }
   const events = []
   let tempoAcc = 0
@@ -254,6 +257,7 @@ export function simulateSong(bytes, songIndex = 0, { outerTickHz = 70, maxOuterT
     const overflow = prevAcc + state.tempo >= 256
     if (overflow) {
       const time = tick * outerDt
+      const before = channels.map((c) => c.loopB)
       for (const ch of channels) {
         if (ch.stopped) continue
         ch.tickCounter--
@@ -262,13 +266,19 @@ export function simulateSong(bytes, songIndex = 0, { outerTickHz = 70, maxOuterT
         const result = processStream(bytes, ch, state, emit)
         if (result.stop) ch.stopped = true
       }
+      // the tune is over where two or more pattern lists jump back together (82h wrap or 88h)
+      if (untilLoop && channels.filter((c, k) => multi[k] && c.loopB < before[k]).length >= 2) {
+        loops = true
+        while (events.length && events.at(-1).time >= time) events.pop()
+        break
+      }
     }
     if (channels.every((c) => c.stopped)) {
       tick++
       break
     }
   }
-  return { tempo: song.tempo, events, durationSeconds: tick * outerDt }
+  return { tempo: song.tempo, events, durationSeconds: tick * outerDt, loops }
 }
 
 /**

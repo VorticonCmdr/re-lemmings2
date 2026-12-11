@@ -64,16 +64,54 @@ function runTicks(d, first, more) {
   return { ticks, writes }
 }
 
+/** ADLIB.BIN's six music channel records (12 bytes from 63Ch: +0 first pattern-list entry, +2 current entry) */
+const CHANNELS = 6
+const CHANNEL_BASE = 0x63c
+const CHANNEL_SIZE = 12
+/** driver byte 3Eh: music playing (FFh), cleared when a tune stops on its own (the fanfares) */
+const MUSIC_ON = 0x3e
+
 /**
- * Plays tune `tune` on an AdLib driver (ADLIB.BIN, or INTROAD.BIN with tune 0) for `seconds`.
- * Returns { samples: Float32Array, sampleRate, ticks, writes, tempo }.
+ * Plays tune `tune` on an AdLib driver (ADLIB.BIN, or INTROAD.BIN with tune 0) once through.
+ * Without `seconds` it stops where the tune loops: every channel walks a list of pattern pointers
+ * (record +2) and jumps back when the list ends (special command 82h, or 88h); the tick at which two
+ * or more channels with a list of several patterns jump back together is the end of the tune
+ * (channels with one pattern repeat it all along). A tune that stops by itself (the fanfares) ends
+ * `tail` seconds after the driver clears its playing flag. `maxSeconds` caps both.
+ * Returns { samples: Float32Array, sampleRate, ticks, writes, tempo, loops: whether it loops }.
  */
-export function renderDriverTune(bin, tune, { seconds = 30, sampleRate = OPL2_RATE } = {}) {
+export function renderDriverTune(bin, tune, { seconds, maxSeconds = 600, tail = 1.5, sampleRate = OPL2_RATE } = {}) {
   const { d, w } = newDriver(bin)
   const load = d.call(0x0200 | (tune & 0xff))
-  const count = Math.round(seconds * TIMER_HZ)
-  const { ticks, writes } = runTicks(d, w.concat(load.writes), (n) => n < count)
-  return { samples: renderTicks(ticks, sampleRate), sampleRate, ticks: count, writes, tempo: d.peek(0x3a) }
+  const word = (o) => d.peek(o) | (d.peek(o + 1) << 8)
+  const entry = (c) => word(CHANNEL_BASE + c * CHANNEL_SIZE + 2)
+  const lists = []
+  for (let c = 0; c < CHANNELS; c++) {
+    const first = word(CHANNEL_BASE + c * CHANNEL_SIZE)
+    let n = 0
+    while (n < 2 && word(first + n * 2) !== 0) n++
+    lists.push(n > 1)
+  }
+  const prev = Array.from({ length: CHANNELS }, (_, c) => entry(c))
+  const max = Math.round((seconds ?? maxSeconds) * TIMER_HZ)
+  let loops = false
+  let left = Math.round(tail * TIMER_HZ)
+  const { ticks, writes } = runTicks(d, w.concat(load.writes), (n) => {
+    if (n >= max) return false
+    if (seconds != null || n === 0) return true
+    let back = 0
+    for (let c = 0; c < CHANNELS; c++) {
+      const e = entry(c)
+      if (lists[c] && e < prev[c]) back++
+      prev[c] = e
+    }
+    if (back >= 2) { loops = true; return false }
+    if (d.peek(MUSIC_ON) === 0) return left-- > 0
+    return true
+  })
+  // the tick that jumped back already belongs to the next pass
+  if (loops) ticks.pop()
+  return { samples: renderTicks(ticks, sampleRate), sampleRate, ticks: ticks.length, writes, tempo: d.peek(0x3a), loops }
 }
 
 /**

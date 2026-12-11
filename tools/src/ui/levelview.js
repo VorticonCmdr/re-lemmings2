@@ -8,15 +8,26 @@ import { Framebuffer } from '../game/engine/framebuffer.js'
 import { h, sceneCanvas, hex, copyText } from './kit.js'
 
 /**
- * An object as a level shows it: all subentries composited, every animation frame.
- * `visibleOnly` skips the pieces the game draws nothing for (map-flag cells, graphics word 8000h).
+ * An object as the game builds it: its pieces where L2.RKO BuildObjectInstance puts them
+ * (`objectPieces`: relative positions and repeats, for `placement`'s repeat counts; default none),
+ * every animation frame. Pieces the game draws nothing for (map-flag cells, graphics word 8000h)
+ * are skipped unless `withInvisible`: their graphics index would show an unrelated picture.
+ * Returns { frames, width, height, x0, y0 } with (x0, y0) the top-left relative to the object.
  */
-export function objectFrames(style, obj, maxFrames = 64, { visibleOnly = false } = {}) {
+export function objectFrames(style, obj, maxFrames = 64, { placement, withInvisible = false } = {}) {
   const parts = []
-  for (const sub of obj.subentries) {
-    if (visibleOnly && pieceIsInvisible(sub)) continue
-    let anim
-    try { anim = style.resolveObjectGraphics(sub) } catch { continue }
+  const graphics = new Map()
+  const pieces = objectPieces(obj, { x: 0, y: 0, extendHorizontal: placement?.extendHorizontal ?? 0, extendVertical: placement?.extendVertical ?? 0 })
+  for (const piece of pieces) {
+    const sub = piece.sub
+    if (!withInvisible && pieceIsInvisible(sub)) continue
+    if (!graphics.has(piece.index)) {
+      let anim = null
+      try { anim = style.resolveObjectGraphics(sub) } catch { /* unresolved: nothing drawn */ }
+      graphics.set(piece.index, anim)
+    }
+    const anim = graphics.get(piece.index)
+    if (!anim) continue
     const frames = anim.frames.map((f) => {
       if (anim.kind === 'tile') {
         const w = anim.tilesWide * 16
@@ -28,13 +39,13 @@ export function objectFrames(style, obj, maxFrames = 64, { visibleOnly = false }
           const ty = Math.floor(i / anim.tilesWide) * 8
           for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) { const v = tile.pixels[y * 16 + x]; if (v) px[(ty + y) * w + tx + x] = v }
         })
-        return { x: sub.x, y: sub.y, width: w, height: hh, pixels: px }
+        return { x: piece.x, y: piece.y, width: w, height: hh, pixels: px }
       }
-      return { x: sub.x + f.xOffset, y: sub.y + f.yOffset, width: f.sprite.width, height: f.sprite.height, pixels: f.sprite.pixels }
+      return { x: piece.x + f.xOffset, y: piece.y + f.yOffset, width: f.sprite.width, height: f.sprite.height, pixels: f.sprite.pixels }
     })
     if (frames.length) parts.push(frames)
   }
-  if (!parts.length) return { frames: [], width: 0, height: 0 }
+  if (!parts.length) return { frames: [], width: 0, height: 0, x0: 0, y0: 0 }
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
   for (const p of parts) for (const f of p) { x0 = Math.min(x0, f.x); y0 = Math.min(y0, f.y); x1 = Math.max(x1, f.x + f.width); y1 = Math.max(y1, f.y + f.height) }
   const w = x1 - x0
@@ -146,7 +157,7 @@ export function renderLevel(level, style, layers = { bg: true, fg: true, objects
     if (o.objectId === 0xffff) return
     const obj = style.objects[o.objectId]
     if (!obj) return
-    const of = objectFrames(style, obj, 1)
+    const of = objectFrames(style, obj, 1, { placement: o })
     if (!of.frames.length) return
     const x = o.x + of.x0
     const y = o.y + of.y0
