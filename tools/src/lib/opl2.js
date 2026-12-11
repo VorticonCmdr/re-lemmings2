@@ -3,7 +3,7 @@
  * a register-writable chip model that renders directly to PCM samples. This
  * implements the approximate ("proven correct by listening", not
  * hardware-bit-exact) synthesis model documented in
- * `../../../lemmings-1-docs/SOUND_FORMAT_ADLIB.md` §10 - a from-scratch,
+ * `lemmings/docs/SOUND_FORMAT_ADLIB.md` §10 - a from-scratch,
  * independently-validated write-up of the same chip this game's own
  * `MUSIC/ADLIB.BIN` driver targets (see `adlibDriver.js`). Hardware-exact
  * envelope timing and the log-sin/exp synthesis core that §11 of that same

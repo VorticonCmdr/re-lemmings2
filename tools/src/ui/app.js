@@ -41,7 +41,9 @@ import {
   INTROTY_BIN_URL,
   INTRORL_BIN_URL,
   fetchBytes,
+  loadManifest,
 } from './manifest.js'
+import { mountGameFilesControl, gameSourceInfo } from './gamesource.js'
 
 const sidebar = document.getElementById('sidebar')
 const canvas = document.getElementById('canvas')
@@ -630,9 +632,9 @@ async function initScreensTab() {
   await render()
 }
 
-/** URL of a game file given relative to game/ (as EXTERNAL_PALETTES names them): the manifest's, else /game/<path> */
+/** a game file given relative to the game directory (as EXTERNAL_PALETTES names them), for fetchBytes */
 function resolveAssetUrl(gamePath) {
-  return ALL_IFFS.find((f) => f.path === gamePath)?.url ?? '/game/' + gamePath
+  return gamePath
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,4 +1200,12 @@ document.querySelectorAll('.tab').forEach((el) => {
   el.addEventListener('click', () => switchTab(el.dataset.tab))
 })
 
-switchTab('styles')
+await loadManifest()
+mountGameFilesControl(document.querySelector('header'))
+if (gameSourceInfo().kind === 'none') {
+  setStatus('')
+  setInfo(
+    '<p>No game files. This inspector needs the original <b>Lemmings 2: The Tribes</b> (DOS).</p>' +
+      '<p>Use <b>Load game&hellip;</b> (a ZIP of the game, or its files) or <b>Folder&hellip;</b> (the installed game directory) at the top right, or drop the ZIP or folder onto this page. The files stay in this browser only.</p>'
+  )
+} else switchTab('styles')

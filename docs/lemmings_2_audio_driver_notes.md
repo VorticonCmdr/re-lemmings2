@@ -15,7 +15,8 @@ Psygnosis-era games:
   same "resident driver + shared command mailbox" design, though not byte-identical: Lemmings 2's variant
   uses a single entry point instead of two, a richer 7-field mailbox instead of 2 fields, and a
   hardware-timed (PIT-based) register-settle delay instead of dummy status reads.
-- **Lemmings 1** (`../lemmings-1-docs/SOUND_FORMAT_ADLIB.md` and friends, provided by the user - a
+- **Lemmings 1** (`lemmings/docs/SOUND_FORMAT_ADLIB.md` and friends - the `docs/` folder of the
+  Lemmings 1 project, https://github.com/VorticonCmdr/lemmings, not part of this repository - a
   strikingly thorough independent RE + from-scratch JS-reimplementation effort, credited on-disk to
   "Sound Images (c) 1991"). **This one turned out to be directly predictive, not just architecturally
   similar**: hypothesizing that our driver's still-unmapped tracker byte-stream would follow Lemmings 1's
@@ -130,7 +131,7 @@ pass of this document assumed. See "The SFX subsystem" below for the full pictur
 ## The tracker byte-stream dispatcher (`FUN_0000_099C`) — confirmed to match Lemmings 1's shape
 
 Decompiled the per-voice event processor. This is the piece that reads one channel's note-event stream,
-and its structure is a near-exact match to Lemmings 1's AdLib driver (`../lemmings-1-docs/
+and its structure is a near-exact match to Lemmings 1's AdLib driver (`lemmings/docs/
 SOUND_FORMAT_ADLIB.md` §6) - confirming the hypothesis that these are the same driver lineage extends all
 the way down to the tracker format, not just the outer API shape:
 
@@ -560,7 +561,7 @@ of which option is chosen. The Roland path would need either real MT-32/LAPC-1 e
 General MIDI fallback (much lighter, historically how most modern rereleases/source ports handle Roland-only
 period titles). PC speaker and Tandy are comparatively simple (direct PIT/PSG register emulation).
 
-**`../lemmings-1-docs/SOUND_FORMAT_ADLIB.md` §10-11 is directly reusable regardless of which option above is
+**`lemmings/docs/SOUND_FORMAT_ADLIB.md` §10-11 is directly reusable regardless of which option above is
 chosen** - it's chip documentation, not game-specific: the full OPL2 register map, FM synthesis math,
 feedback formula, envelope/waveform/LFO implementation guide, and (§11) six lookup tables plus the
 log-sin/exp synthesis technique extracted byte-exact from an independent third-party OPL2 reimplementation
@@ -617,7 +618,7 @@ identity), and SFX playback fires `AH=14`'s 13 register writes once rather than 
 `FUN_0000_0C13`'s per-tick retrigger/pitch-bend-glide/arpeggio service loop. The outer "driver tick"
 rate (how often the game calls `AH=3`) is still unconfirmed - see "what's still open" above - so
 `simulateSong`/`simulateSfx` expose it as a tunable `outerTickHz` option (default 70) rather than a
-hardcoded constant. The synthesis side (`opl2.js`) implements `../../../lemmings-1-docs/
+hardcoded constant. The synthesis side (`opl2.js`) implements `lemmings/docs/
 SOUND_FORMAT_ADLIB.md` §10's approximate ("proven correct by listening") model, not §11's
 hardware-exact log-sin/exp core - a documented, not-yet-taken step up in fidelity.
 
@@ -891,7 +892,7 @@ was needed, only the table-location overrides above.
   (that project's own Ghidra instance, project name "Pushover", has `OVER_AD.BIN`/`OVER_RLD.BIN`/
   `OVER_PC.BIN` open with the driver-management game-side functions already named and documented in
   `function-renames.md`). Same architecture family, not the same binary.
-- Prior art / methodology reference #2, **the more directly predictive one**: `../lemmings-1-docs/` (user-
+- Prior art / methodology reference #2, **the more directly predictive one**: `lemmings/docs/` (user-
   provided), an independent, extremely thorough RE + from-scratch JS-reimplementation project covering
   Lemmings 1's Tandy/AdLib/PC-speaker drivers (`SOUND_FORMAT.md`, `SOUND_FORMAT_ADLIB.md`,
   `SOUND_FORMAT_PCSPEAKER.md`) plus a music-asset naming convention doc. The AdLib tracker byte-stream

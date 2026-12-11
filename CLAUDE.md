@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repository is
 
-This repository works on the raw game data (all of it under `game/` - every asset path in these docs, e.g. `STYLES/*.DAT`, `L2.RKO`, is relative to `game/`; `game/` holds only the original game files, untouched, and is in `.gitignore` - supply your own copy; tools and tests never write there) for **Lemmings 2: The Tribes** (DOS, Psygnosis 1993), together with community-authored reverse-engineering documentation of every binary file format the game uses, and (under `tools/`) an in-progress browser-based HTML/JS port. The long-term goal is a full HTML/JS reimplementation of the game; the current focus is data-format tooling — parsers and a visual inspector that replicate what's documented before any game logic is written.
+This repository works on the raw game data (all of it under `game/` - every asset path in these docs, e.g. `STYLES/*.DAT`, `L2.RKO`, is relative to `game/`; `game/` holds only the original game files, untouched, and is in `.gitignore` - supply your own copy; tools and tests never write there. Its `L2.EXE` is the unpacked one: the release ships it PKLITE-compressed (6,716 bytes vs 17,057), which the disassembly pipeline and the tests need unpacked; every other file is as released). **The inspector and the port can also load the game in the browser** ("Load game..." / "Folder..." in their headers, or drop a ZIP or folder on the page): `tools/src/ui/gamesource.js` keeps the loaded set in IndexedDB (shared by both pages, used instead of `game/` until "Reset"), `tools/src/lib/zip.js` reads the ZIP (stored/deflate via `DecompressionStream`), `tools/src/lib/gamefiles.js` finds the game directory inside it (where `L2.EXE` is) and lists missing files. The released ZIP works as is (the port never reads `L2.EXE`). Without `game/` and without loaded files, both pages ask for the game for **Lemmings 2: The Tribes** (DOS, Psygnosis 1993), together with community-authored reverse-engineering documentation of every binary file format the game uses, and (under `tools/`) an in-progress browser-based HTML/JS port. The long-term goal is a full HTML/JS reimplementation of the game; the current focus is data-format tooling — parsers and a visual inspector that replicate what's documented before any game logic is written.
 
 The `docs/` directory is the primary reference for understanding binary layouts. When parsing or generating any file, consult it first — but see "Corrections to the docs" below for a few points where the real files disagree with the prose.
 
@@ -42,7 +42,7 @@ npm test        # vitest run — structural + cross-validation suite over the wh
 | `mz.js` | DOS MZ reader/writer for `L2.EXE` (header, relocation table, load image); byte-identical round trip |
 | `rko.js` | `.RKO` overlay-module reader/writer (`serializeRko` round-trips all 8 files byte-identically) (`AUTORUN`/`TEXT`/`BOBS256`/`LOAD`/`GAL`/`VGA`/`PROCESS`/`L2`.RKO) - header, name table, export/import split, both relocation-record formats. See "Executable / `.RKO` module system" below |
 
-`tools/test/` mirrors this with one spec per module, run against the *actual* game files (not fixtures) via `testutil.js`'s `readAsset`/`listAssets`. 2129 tests total (27 more long runs behind env flags) (includes `tools/test/game/`, see the port section below). Two kinds of validation recur throughout, both worth reusing for any new reader:
+`tools/test/` mirrors this with one spec per module, run against the *actual* game files (not fixtures) via `testutil.js`'s `readAsset`/`listAssets`. 2134 tests total (27 more long runs behind env flags) (includes `tools/test/game/`, see the port section below). Two kinds of validation recur throughout, both worth reusing for any new reader:
 
 - **Independent-oracle cross-check**: the L2SS decoder is validated against `l2ss-oracle.js`, a from-scratch transcription of a *different* original author's reference implementation. Both must agree pixel-for-pixel on every sprite in every style/IFF file - this is what caught that the two docs' RLE models, while described differently, are actually the same algorithm.
 - **Visual PNG dump**: every reader was also sanity-checked by decoding real assets to PNG and eyeballing them (Medieval castle tiles, a full assembled level, the walking-lemming animation, skill-panel icons, etc.) before trusting the structural tests alone. Structural self-consistency can pass while the semantic interpretation is still wrong (see the L2BA/L2BI pointer conventions below, none of which matched the docs' stated formula) - rendering real art is what actually catches that.
@@ -201,7 +201,7 @@ change, pitch-bend, stream-jump), a register-exact 11-byte music-instrument reco
 SFX record format triggered via `AH=14` (the piece that was actually blocking a decoder — it turned out to
 live outside `AH 0-8` entirely). AdLib output is genuine OPL2 register I/O at the standard port `0x388`,
 including a proper key-off-before-key-on retrigger sequence. The tracker format's shape was predicted in
-advance by cross-referencing `lemmings-1-docs/` (see below) and confirmed directly against the disassembly
+advance by cross-referencing `lemmings/docs/` (see below) and confirmed directly against the disassembly
 — including several spots where raw disassembly caught real behavior (operand-byte counts, operator-offset
 labeling) the decompiler's pseudocode had obscured or where an earlier pass of the notes had it backwards.
 The SFX record format is also fully mapped register-exact (21 bytes: a 10-byte header — duration, base
@@ -223,7 +223,7 @@ game-side tick rate driving `AH=3`). **`tools/` now has a working decoder and pl
 instrument table, and SFX table (register-exact, re-confirmed directly from `ADLIB.BIN`'s
 disassembly this pass — closing the previously-open "instrument table base/stride" question, and
 correcting an operator-context labeling error in the docs above); `tools/src/lib/opl2.js` is a
-self-contained software OPL2 synth implementing `lemmings-1-docs/SOUND_FORMAT_ADLIB.md` §10's
+self-contained software OPL2 synth implementing `lemmings/docs/SOUND_FORMAT_ADLIB.md` §10's
 approximate model; `tools/src/lib/adlibPlayer.js` renders a full song or SFX to PCM. The inspector's
 "Music" tab plays real songs/SFX in the browser. Known simplifications: master volume is fixed at
 the song-load default, and SFX playback fires its trigger's register writes once rather than
@@ -270,7 +270,7 @@ genuinely relocated (same table contents, different address) — assuming otherw
 notes rather than a helpful error, since the lookup landed on unrelated data instead of throwing. See
 `docs/lemmings_2_audio_driver_notes.md`'s "Update" sections for the full derivations.
 
-`lemmings-1-docs/` (user-provided, not authored in this project) documents the original 1991 DOS
+The Lemmings 1 project's `docs/` (user-provided, not in this repository: `lemmings/docs/` in https://github.com/VorticonCmdr/lemmings - `SOUND_FORMAT.md`, `SOUND_FORMAT_ADLIB.md`, `SOUND_FORMAT_PCSPEAKER.md`, `music-engine-naming.md`; references below as `lemmings/docs/...`) documents the original 1991 DOS
 Lemmings' Tandy/AdLib/PC-speaker drivers in exceptional depth, including a validated from-scratch JS
 renderer and byte-exact OPL2 chip tables extracted from an independent third-party reimplementation. Same
 driver vendor lineage as Lemmings 2's, not the same binary — treat it as a hypothesis source and as

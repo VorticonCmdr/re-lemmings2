@@ -10,16 +10,15 @@
  */
 import { TIMER_HZ, MIN_TICKS } from '../playcore.js'
 import { createFileStore, fetchInto } from '../platform/files.js'
+import { gamePaths, gameKey, storeSource } from '../../ui/gamesource.js'
 import { createGameSound, getAudioContext } from '../platform/sound.js'
 import { createFrontend } from './index.js'
 import { localStorageStorage } from './storage.js'
 import { formatIni, readPrefs } from './ini.js'
 
-// every game file (4 MB): the frontend opens files synchronously from many places
-const URLS = new Map(
-  Object.entries(import.meta.glob('/game/**/*.{RKO,DAT,IFF,GAL,BIN,VOC,ANM,INI}', { query: '?url', import: 'default', eager: true }))
-    .map(([p, url]) => [p.replace(/^\/game\//, '').toLowerCase(), url]),
-)
+// every game file (4 MB; from ui/gamesource.js - loaded by the user, else the game/ folder): the
+// frontend opens files synchronously from many places
+const GAME_FILE = /\.(rko|dat|iff|gal|bin|voc|anm|ini)$/
 
 const $ = (id) => document.getElementById(id)
 
@@ -45,7 +44,7 @@ export async function startFrontend({ scancodes }) {
 
   setStatus('loading game files...')
   const store = createFileStore()
-  await fetchInto(store, [...URLS.keys()], (k) => URLS.get(k) ?? null)
+  await fetchInto(store, gamePaths().map(gameKey).filter((k) => GAME_FILE.test(k)), storeSource.urlOf, storeSource.fetchFn)
   const storage = localStorageStorage()
 
   let fe = null

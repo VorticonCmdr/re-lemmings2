@@ -12,19 +12,12 @@ import { parseLevel } from '../lib/level.js'
 import { STYLE_NAMES } from '../ui/manifest.js'
 import { createPlaySession, TIMER_HZ, MIN_TICKS } from './playcore.js'
 import { createFileStore, fetchInto, runWithFiles } from './platform/files.js'
+import { gamePaths, gameKey, storeSource } from '../ui/gamesource.js'
 import { createGameSound, getAudioContext, soundFiles, soundPoke } from './platform/sound.js'
 
-// every game file the setup may open, by lower-case game-relative path
-const URLS = new Map(
-  Object.entries({
-    ...import.meta.glob('/game/*.{RKO,DAT}', { query: '?url', import: 'default', eager: true }),
-    ...import.meta.glob('/game/LEVELS/*.DAT', { query: '?url', import: 'default', eager: true }),
-    ...import.meta.glob('/game/STYLES/*.DAT', { query: '?url', import: 'default', eager: true }),
-    ...import.meta.glob('/game/MUSIC/{ADLIB.BIN,INTROAD.BIN,SBLAST.VOC}', { query: '?url', import: 'default', eager: true }),
-  }).map(([p, url]) => [p.replace(/^\/game\//, '').toLowerCase(), url]),
-)
-const urlOf = (k) => URLS.get(k) ?? null
-const LEVELS = [...URLS.keys()].filter((k) => /^levels\/level\d+\.dat$/.test(k)).sort()
+// game files come from ui/gamesource.js (loaded by the user, else the repository's game/ folder;
+// main.js initialises it), by lower-case game-relative path
+const { urlOf, fetchFn } = storeSource
 const MODULES = ['AUTORUN', 'VGA', 'TEXT', 'LOAD', 'PROCESS', 'L2', 'BOBS256', 'GAL'].map((n) => `${n.toLowerCase()}.rko`)
 
 /** KeyboardEvent.code -> PC make code (set 1); the game's hotkeys are F1-F8, Z, X, Space, P, Enter, Esc, S, Del */
@@ -72,7 +65,8 @@ export async function startPlay() {
 
   // ---- level list (names from the level files)
   setStatus('loading level list...')
-  await fetchInto(store, [...LEVELS, ...MODULES], urlOf)
+  const LEVELS = gamePaths().map(gameKey).filter((k) => /^levels\/level\d+\.dat$/.test(k)).sort()
+  await fetchInto(store, [...LEVELS, ...MODULES], urlOf, fetchFn)
   const entries = LEVELS.map((k) => {
     const level = Number(k.match(/(\d+)\.dat$/)[1])
     let name = '?'
@@ -119,7 +113,7 @@ export async function startPlay() {
         // the AudioContext must be created / resumed inside the click
         audioCtx ??= getAudioContext()
         const resumed = audioCtx.resume()
-        await fetchInto(store, soundFiles(card), urlOf)
+        await fetchInto(store, soundFiles(card), urlOf, fetchFn)
         await resumed
       }
       session = await runWithFiles(store, () => createPlaySession({
@@ -128,7 +122,7 @@ export async function startPlay() {
         level,
         // what LoadIniFile / LoadSoundDrivers leave behind for this card (they are not run)
         poke: soundPoke(card, { music: musicBox.checked, fx: fxBox.checked, voc: store.files.get('music/sblast.voc') }),
-      }), urlOf)
+      }), urlOf, { fetchFn })
       if (card !== 'none') sound = await createGameSound({ audioCtx, card, file: (k) => store.files.get(k) })
     } catch (err) {
       setStatus(`setup failed: ${err.message}`, true)

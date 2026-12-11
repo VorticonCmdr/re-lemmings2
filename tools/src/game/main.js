@@ -9,7 +9,8 @@
 
 import { parseLevel } from '../lib/level.js'
 import { parseStyle } from '../lib/style.js'
-import { LEVEL_FILES, STYLE_FILES_BY_INDEX, STYLE_NAMES, fetchBytes } from '../ui/manifest.js'
+import { LEVEL_FILES, STYLE_FILES_BY_INDEX, STYLE_NAMES, fetchBytes, loadManifest } from '../ui/manifest.js'
+import { mountGameFilesControl, gameSourceInfo } from '../ui/gamesource.js'
 import { buildTerrain } from './world/terrain.js'
 import { drawLevelObjects } from './world/objects.js'
 
@@ -18,7 +19,13 @@ document.getElementById('mode-select').value = mode
 document.getElementById('mode-select').onchange = (e) => { location.search = e.target.value === 'static' ? '?mode=static' : '' }
 document.getElementById('play-ui').hidden = mode !== 'play'
 document.getElementById('static-ui').hidden = mode !== 'static'
-if (mode === 'play') import('./play.js').then((p) => p.startPlay())
+// game files: loaded by the user (kept in this browser), else the repository's game/ folder
+await loadManifest()
+for (const header of document.querySelectorAll('#play-ui header, #static-ui header')) mountGameFilesControl(header)
+if (gameSourceInfo().kind === 'none') {
+  const msg = 'No game files. Load the original Lemmings 2: The Tribes (DOS) with "Load game..." (a ZIP or its files) or "Folder..." (the installed game directory), or drop the ZIP or folder onto this page. The files stay in this browser only.'
+  for (const id of ['play-status', 'status']) { const el = document.getElementById(id); if (el) el.textContent = msg }
+} else if (mode === 'play') import('./play.js').then((p) => p.startPlay())
 else startStatic()
 
 function startStatic() {
