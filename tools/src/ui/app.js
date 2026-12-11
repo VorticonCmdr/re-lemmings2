@@ -613,8 +613,8 @@ const levelsTab = {
         return h('label.menu-item', cb, label)
       }),
     ], { align: 'end' })
-    const play = h('a.btn.primary', { href: `/tools/game/index.html?level=${n}`, title: 'Play this level in the port' }, icon('play'), 'Play')
-    const edit = h('a.btn', { href: `/tools/editor/index.html#edit/${n}`, title: 'Open a copy of this level in the level editor' }, icon('pencil'), 'Edit')
+    const play = h('a.btn.primary', { href: `game/index.html?level=${n}`, title: 'Play this level in the port' }, icon('play'), 'Play')
+    const edit = h('a.btn', { href: `editor/index.html#edit/${n}`, title: 'Open a copy of this level in the level editor' }, icon('pencil'), 'Edit')
     setToolbar({ title: level.name.trim() || it.id, sub: `${it.id} · ${TRIBES[level.style]}`, extra: h('div.group', { style: { gap: '6px' } }, layersBtn, edit, play) })
     this.paint(false)
     this.baseDetails()
@@ -1095,8 +1095,8 @@ TABS.forEach((t, i) => tabsEl.append(h('button.tab', { role: 'tab', 'data-tab': 
 const right = $('#appbar-right')
 right.append(
   h('button.btn.ghost.icon', { title: 'Keyboard shortcuts (?)', on: { click: showShortcuts } }, icon('help')),
-  h('a.btn.ghost', { href: '/tools/editor/index.html', title: 'Open the level editor' }, icon('pencil'), 'Editor'),
-  h('a.btn', { href: '/tools/game/index.html', title: 'Open the port' }, icon('gamepad'), 'Play the game'))
+  h('a.btn.ghost', { href: 'editor/index.html', title: 'Open the level editor' }, icon('pencil'), 'Editor'),
+  h('a.btn', { href: 'game/index.html', title: 'Open the port' }, icon('gamepad'), 'Play the game'))
 if (localStorage.getItem('l2i-side') === '0') layout.classList.add('no-side')
 if (localStorage.getItem('l2i-details') === '0') layout.classList.add('no-details')
 

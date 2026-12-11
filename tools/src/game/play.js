@@ -147,7 +147,7 @@ const STYLE = `
 `
 
 /** where "Back to editor" goes when the editor did not open this page */
-const EDITOR_URL = '/tools/editor/index.html'
+const EDITOR_URL = '../editor/index.html'
 
 export async function startPlay({ player, level: wanted }) {
   player.setScancodes(SCANCODES)

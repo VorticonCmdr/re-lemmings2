@@ -1,10 +1,11 @@
 /* Lemmings 2 level editor (tools/editor/index.html). Builds on ui/theme.css. */
 
-#app { display: grid; grid-template-rows: 48px minmax(0, 1fr) 26px; height: 100vh; height: 100dvh; }
+#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 48px minmax(0, 1fr) 26px; height: 100vh; height: 100dvh; }
 #app.no-status { grid-template-rows: 48px minmax(0, 1fr); }
 #main { min-height: 0; min-width: 0; position: relative; }
 
 /* ---------- app bar ---------- */
+.appbar { min-width: 0; overflow: hidden; }
 .appbar .group { display: flex; align-items: center; gap: 2px; }
 .brand-text small { color: var(--text-3); font-weight: 500; margin-left: 2px; }
 .files-slot { display: flex; }
@@ -34,7 +35,7 @@
 .prob-chip.warn { color: var(--warn); border-color: rgba(242, 197, 98, 0.35); }
 .prob-chip.bad { color: var(--danger); border-color: rgba(255, 123, 123, 0.4); background: var(--danger-soft); }
 .btn[aria-pressed='true'].ghost { color: var(--accent); }
-@media (max-width: 1240px) { .appbar .lbl { display: none; } .save-state { min-width: 0; } .save-state { font-size: 0; gap: 0; } }
+@media (max-width: 1340px) { .appbar .lbl { display: none; } .save-state { min-width: 0; } .save-state { font-size: 0; gap: 0; } }
 @media (max-width: 900px) { .tribe-chip, .appbar .sep { display: none; } .doc-name { max-width: 16ch; } }
 
 /* ---------- workspace ---------- */

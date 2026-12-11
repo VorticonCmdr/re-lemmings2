@@ -28,6 +28,8 @@ import { GameAudio } from './audioEngine.js'
 import { AudioRenderer } from './audioRenderer.js'
 import { OPL2_RATE } from './audioOpl2.js'
 import { SND, loadSampleBank } from '../l2/sound.js'
+// bundled with its imports (a plain new URL() inlines the worklet without audioRenderer.js in a build)
+import workletUrl from './audioWorklet.js?worker&url'
 
 export const SOUND_CARDS = Object.freeze({ none: 'No Sound', adlib: 'Adlib', sblast: 'Sound Blaster' })
 
@@ -73,7 +75,7 @@ export async function createGameSound({ audioCtx, card, file, volume = 0.8 }) {
   let local = null
   const errors = []
   if (audioCtx.audioWorklet) {
-    await audioCtx.audioWorklet.addModule(new URL('./audioWorklet.js', import.meta.url))
+    await audioCtx.audioWorklet.addModule(workletUrl)
     node = new AudioWorkletNode(audioCtx, 'l2-audio', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] })
     node.port.onmessage = (e) => { if (e.data?.error) errors.push(e.data.error) }
     post = (msg) => node.port.postMessage(msg)

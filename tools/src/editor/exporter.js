@@ -41,7 +41,7 @@ export async function testPlay(ed) {
   await gamesource.setOverride(path, serializeLevel(ed.level))
   writeOvr([path])
   ed.testSlot = slot
-  const w = window.open(`/tools/game/index.html?level=${slot}&test=1`, 'l2-test-play')
+  const w = window.open(`../game/index.html?level=${slot}&test=1`, 'l2-test-play')
   if (!w) toast('The browser blocked the new tab: allow pop-ups for this page', { error: true })
   else toast(`Testing in ${slotLabel(slot)}'s slot (${slotFile(slot)})`)
 }

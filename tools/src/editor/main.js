@@ -50,7 +50,7 @@ async function route() {
   document.body.classList.remove('editing')
   document.title = 'Lemmings 2 level editor'
   const help = h('button.btn.ghost.icon', { title: 'Keyboard shortcuts (?)', 'aria-label': 'Keyboard shortcuts', on: { click: () => modal('Keyboard shortcuts', shortcutsTable(SHORTCUTS)) } }, icon('help'))
-  shell.appbar._extra = [help, h('a.btn.ghost', { href: '/tools/index.html', title: 'The asset inspector' }, icon('search'), h('span.lbl', 'Inspector')), h('a.btn.ghost', { href: '/tools/game/index.html', title: 'Play the game in the port' }, icon('gamepad'), h('span.lbl', 'Play')), shell.filesSlot]
+  shell.appbar._extra = [help, h('a.btn.ghost', { href: '../index.html', title: 'The asset inspector' }, icon('search'), h('span.lbl', 'Inspector')), h('a.btn.ghost', { href: '../game/index.html', title: 'Play the game in the port' }, icon('gamepad'), h('span.lbl', 'Play')), shell.filesSlot]
   start = mountStart(shell.main, { open, appbar: shell.appbar })
   shell.statusbar.replaceChildren(h('span', 'Levels are saved in this browser as you edit.'), h('div.right', h('span', 'Press ', h('kbd', '?'), ' for shortcuts')))
   if (location.hash === '#new') newLevelDialog(open)

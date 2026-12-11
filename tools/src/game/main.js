@@ -34,7 +34,7 @@ modes.append(
   modeLink('level', 'Single level', 'map', levelHref),
   modeLink('static', 'Level viewer', 'image', '?mode=static'))
 const right = document.getElementById('appbar-right')
-right.append(h('a.btn.ghost', { href: '/tools/editor/index.html', title: 'Open the level editor' }, icon('pencil'), 'Editor'), h('a.btn.ghost', { href: '/tools/index.html', title: 'Open the asset inspector' }, icon('search'), 'Inspector'))
+right.append(h('a.btn.ghost', { href: '../editor/index.html', title: 'Open the level editor' }, icon('pencil'), 'Editor'), h('a.btn.ghost', { href: '../index.html', title: 'Open the asset inspector' }, icon('search'), 'Inspector'))
 
 await loadManifest()
 if (mode !== 'game' && gameSourceInfo().kind !== 'none') {
