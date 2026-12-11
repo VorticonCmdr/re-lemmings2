@@ -93,6 +93,15 @@ that no game files end up in the build. The GitHub Pages workflow
 - `docs/lemmings_2_html_port_plan.md`: the port's architecture.
 - `docs/lemmings_2_audio_driver_notes.md`: the sound drivers.
 
+## License
+
+The project's own code and documentation are under the [MIT License](LICENSE). Not covered:
+
+- the community file-format documentation in `docs/` by other authors (`Lemmings 2 File
+  Formats.html` and the `lemmings_2_*_file_format_*` `.txt`/`.cpp` files), which keeps its authors'
+  terms;
+- `asm/`, which is generated from the original game's executables, and the game itself.
+
 ## Legal
 
 This is a fan project for preservation and study, not affiliated with Psygnosis, Sony or any rights
