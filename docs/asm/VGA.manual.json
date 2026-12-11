@@ -1,0 +1,2005 @@
+{
+  "module": "VGA",
+  "sections": {
+    "code": {
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "AnimateBlockObject",
+          "kind": "entry",
+          "comment": "AnimateBlockObject: advance an animated terrain block object's frame counter by one.\nIn: DS = shared, DI -> level object ([DI+4] flags, [DI+6] frame), AL = block-definition index | Out: CF set = still running (or frozen), CF clear = wrapped to 0 or static block | Destroys: AX, SI, ES\nDetails: PANEL+4 == 8 freezes all animation: return CF set after [DI+4] |= 0x500 (0x0, 0x36). Otherwise ES:SI = BlockDataSeg:[BlockIndex + AL*2] -> block definition whose word 0 is the frame count; a count of 1 returns CF clear at once (static, 0x19). Increments [DI+6]; below the count: [DI+4] |= 0x500 (0x400 = redraw request consumed by DrawABackBlock), CF set; at the count: [DI+4] |= 0x500, [DI+6] = 0, CF clear (0x2A..0x34)."
+        },
+        {
+          "offset": "0x3D",
+          "name": "AnimateBlockObjectDn",
+          "kind": "entry",
+          "comment": "AnimateBlockObjectDn: step an animated terrain block object's frame counter backwards.\nIn: as AnimateBlockObject | Out: CF set = still running (or frozen), CF clear = counter reloaded | Destroys: AX, BX, SI, ES\nDetails: [DI+4] |= 0x500 first (0x3D). PANEL+4 == 8 -> CF set. Decrements [DI+6]; a positive result returns CF set (0x65). At 0 or below it reloads [DI+6] = frame count - 1, and when that is 0 (single-frame block) clears 0x500 from [DI+4] (0x67..0x72); CF clear. No static-block early exit, unlike AnimateBlockObject."
+        },
+        {
+          "offset": "0x79",
+          "name": "DrawPlaneMask",
+          "kind": "entry",
+          "comment": "DrawPlaneMask: build PMASK, the 1-bit-per-pixel terrain collision bitmap, from the level map.\nIn: DS = shared | Out: PMASK filled | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: GetMemPointer(MEM+0x0C) (ErrorHandler on CF) gives the buffer, stored far at PMASK+4/+6 and zeroed (0x3D80 words, 0x97). PMASK+0 = MAP+4 >> 3 = bytes per mask row, PMASK+2 = MAP+6 (0xA2..0xC7). Starting at mask row MAP+0x16+0x10, for every tile row ((MAP+0x1A+0xA0-MAP+0x16)>>3 of them, row pointers from MAP+0x10) and every 4-byte map entry: if the entry's first byte has bit 0x40 - the level file's 0x4000 background modifier - the cell's 8 mask rows are left 0 (0xFC, 0x13F); otherwise TileRowToMaskBits converts each of the tile's 8 pixel rows (tile graphics at segment MAP+0xE + tile*8) into a 16-bit row mask, bit set = nonzero pixel. So background pieces are never solid: this is the engine-side confirmation of the port's foreground-only collision rule. Despite its name it draws nothing."
+        },
+        {
+          "offset": "0x160",
+          "name": "TileRowToMaskBits",
+          "kind": "entry",
+          "comment": "TileRowToMaskBits: convert one 16-pixel row of a planar 16x8 tile into a 2-byte collision mask.\nIn: DS:SI -> plane-0 bytes of the tile row (planes 0x20 apart), ES:DI -> destination word | Out: [ES:DI] = mask (byte 0 = pixels 0-7, byte 1 = pixels 8-15, MSB leftmost), SI += 4 | Destroys: AX, CX, DX\nDetails: Four passes, one per plane (SI += 0x1C between, 0x188): the plane's 4 bytes are pixels x = p, 4+p, 8+p, 12+p and set bit 0x80>>p / 0x08>>p of BL, then of BH, when nonzero (0x16A..0x186). Called 8x per tile by DrawPlaneMask."
+        },
+        {
+          "offset": "0x196",
+          "name": "ViewPlaneMask",
+          "kind": "entry",
+          "comment": "ViewPlaneMask: debug view of PMASK: dump it to the screen and wait for a key.\nIn: - | Out: - | Destroys: AX, CX, DX, SI, DI, ES\nDetails: Loads its own shared segment into DS through a mode-0 relocation (0x197), switches to BIOS mode 0x10 (INT 10h AX=0x10, 640x350 16-colour planar), enables all 4 planes in write mode 0, copies 320 rows x 80 bytes of PMASK (row stride MAP+4>>3) to A000:0 so each mask bit becomes one pixel, polls INT 21h AH=6 DL=FF until a key arrives (0x1E6), then far-calls SetMode (mode-2 CALLF 3569h, 0x1EE)."
+        },
+        {
+          "offset": "0x1F5",
+          "name": "DrawTheBack",
+          "kind": "entry",
+          "comment": "DrawTheBack: redraw the whole background buffer from the level map.\nIn: DS = shared | Out: SCREEN+0x20 |= 0x300 | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: 26 tile rows from MAP+2>>3 (row pointers MAP+0x10) x 24 tile columns from (MAP+0+0x10)>>4 (column offsets MAP+0x12, 0x1F5..0x212); each map entry's tile (segment MAP+0xE + tile*8) is copied opaquely with BlitTile16x8 into the background-buffer row PageRowAddrTableA[(SCREEN+0xC)>>3][row] + (SCREEN+2 & ~3) (0x218..0x25B). The background flag is not consulted here. The 0x300 flags make the next ReplaceBack copy the whole page (0x296, 0x419A)."
+        },
+        {
+          "offset": "0x29D",
+          "name": "DrawSmallLevel",
+          "kind": "entry",
+          "comment": "DrawSmallLevel: build the planar minimap bitmap of the level, 2 pixels per tile.\nIn: ES:DI -> output buffer, DS = shared | Out: header + planar pixels at ES:DI | Destroys: AX, BX, CX, DX, SI (DS, ES, DI preserved)\nDetails: W = MAP+0x18+0x140-MAP+0x14, H = MAP+0x1A+0xA0-MAP+0x16 (0x2A6..0x2CD). Header words (0x30C..0x32A): W/8 (pixel width), H/8 (pixel height), 8, W/32 (bytes per plane row), plane size (W/32*H/8), offset of the pixel data (header+0x12), ES, 0, 0. Then for each tile row and each pair of map entries, 2 bytes per tile are fetched from pSmallBlocks[tile] (an imported table, likely the style's L2BS 2x1 preview pixels) + 0x80 and stored into planes 0/1 (first tile) and 2/3 (second tile) (0x33D..0x37A) - i.e. 1/8 scale."
+        },
+        {
+          "offset": "0x398",
+          "name": "DrawBlock",
+          "kind": "entry",
+          "comment": "DrawBlock: draw one 16x8 map block onto the draw page if it is inside the view.\nIn: DS = shared, DS:SI -> (x, y, tile) words | Out: - | Destroys: AX, BX, CX, DX, DI, ES\nDetails: Map entry for (x,y) = MAP+0x10[y>>3] + x>>2, kept in [BP-2] (0x3A0..0x3B5). Visible column = TileColumnMap[x>>3]-1 (< 0x2D) and row = TileRowMap[y>>3]-1 (< 0x18), else return (0x3C4..0x3F0). Marks the current dirty map (DirtyMapPtrs[0], A or B - WaitBlank swaps them) cells row*0x30+col and col+1 with 0x0101 (0x3FF). Destination = SCREEN+8 (draw page) + BlockRowOffsets[row] + col*2 + SCREEN+0x1C, then jumps into DrawBackBlock's blitter at 0x621 (opaque 16x8 copy, or the PMASK-masked copy for background blocks - see DrawBackBlock). The bytes after the jump (0x421) are an older inline copy of that blitter."
+        },
+        {
+          "offset": "0x421",
+          "name": "DrawBlock_UnreachedInlineBlit",
+          "kind": "jump",
+          "comment": "Unreferenced (no jump/call/stored offset targets 0x421) but unmistakably code: it directly follows DrawBlock's `jmp near ptr loc_621` (0x41E), is a byte-for-byte duplicate of DrawBackBlock's blit body at 0x62D (same GC 0x3CE register writes 1/3/0x4005/0xFF08, same Map-Mask 0x102/0x202/0x402/0x802 per-plane movsb unroll), and its final `pop ds / pop si` lands exactly on DrawBlock's own epilogue loc_530. A superseded inline copy of the blit, left in place when DrawBlock was changed to jump into the shared one."
+        },
+        {
+          "offset": "0x463",
+          "kind": "jump",
+          "comment": "Continuation of DrawBlock_UnreachedInlineBlit's straight-line movsb unroll (0x421..0x52F); listed only so the 2-byte Ghidra undefined2 at 0x463 (an artifact inside the unroll) is dropped."
+        },
+        {
+          "offset": "0x534",
+          "name": "DrawBackBlock",
+          "kind": "entry",
+          "comment": "DrawBackBlock: store a tile into the map at (x,y) and redraw that block into the background buffer.\nIn: DS = shared, DS:SI -> (x, y, tile) words, BlockDrawFlags (shared 4) | Out: - | Destroys: AX, BX, CX, DX, DI, ES\nDetails: Map entry as DrawBlock. BlockDrawFlags 0: the entry's tile field (low 10 bits of the byte-swapped word) := [SI+4] (0x57D); bit 1 set: same write, then again in the parallel map 0x1ECC bytes later (1971 x 4 = one full L2MP-sized array, a second terrain layer, 0x567..0x579); bit 0 only: the map is not written (display only). Visibility: column TileColumnMap-1 < 0x2F (+1 when MAP+0 & 8), row TileRowMap-1; marks DirtyMapA and DirtyMapB cells around it (0x5DF..0x5F3). Destination: PageRowAddrTableA (or B when SCREEN+0x20 & 0xC0) [(SCREEN+0xC)>>3][row] + (SCREEN+2 & ~3) + col*2 (0x5FB..0x61F). Blitter 0x621: if the map entry's first byte has 0x40 (background) -> 0x744: per plane, only pixels whose PMASK bit is clear are copied, so background graphics never cover solid terrain; else an opaque 4-plane 16x8 copy from segment MAP+0xE + tile*8 (0x62D)."
+        },
+        {
+          "offset": "0x8EA",
+          "name": "PrepareForDraw",
+          "kind": "entry",
+          "comment": "PrepareForDraw: rebuild TileColumnMap/TileRowMap for the current scroll position.\nIn: DS = shared | Out: SCREEN+0x1C = (MAP+0 >> 2) & 2 | Destroys: AX, CX, DI, ES\nDetails: SCREEN+0x1C (0x2E08) = 0 or 2 byte offset for an 8-pixel-odd scroll x (0x8EA..0x8F4). Zeroes 0x200 words over TileColumnMap+TileRowMap, then TileColumnMap[((MAP+0+0x20)>>3)-2 ..] = 1..0x30 (48 visible 8-px columns, 0x905..0x91F) and TileRowMap[MAP+2>>3 ..] = 1..0x1A (26 rows, 0x921..0x935). 1-based so 0 = off screen. (Not a unique-block allocator, as an older note claimed.)"
+        },
+        {
+          "offset": "0x938",
+          "name": "DrawABackBlock",
+          "kind": "entry",
+          "comment": "DrawABackBlock: redraw a level object's block grid (and apply its map-write mode) through DrawBackBlock.\nIn: DS = shared, DS:SI -> level object (x, y, flags/index word +4, frame +6) | Out: flag bits in [SI+4] consumed | Destroys: AX, BX, CX, DX, DI, BP, ES (DX/DI through DrawBackBlock)\nDetails: Block definition ES:BX = BlockDataSeg:[BlockIndex + (low byte of [SI+4])*2]: +0 frame count, +2 width and +4 height in tiles, +6 per-frame pointers to width*height tile words. Flag 0x200 -> BlockDrawFlags bit 1 (write both map layers) and cleared; 0x100 -> bit 0 (display only) and cleared; 0x1000 (animated) -> bit 0, [SI+4] |= 0x400 and NextBlockFrame once (not when PANEL+4 == 8, three times when PANEL+4 == 0xB, 0x987..0x9A0). If 0x400 is set it is cleared and every tile of the current frame is drawn with DrawBackBlock via BackBlockScratchObj, x += 16 per column, y += 8 per row (0x9B4..0x9F4). The frame drawn is the one after NextBlockFrame. The first instruction (`mov es,[MAP+0Eh]`, 0x938) is dead: ES is reloaded at 0x949."
+        },
+        {
+          "offset": "0x9F8",
+          "name": "NextBlockFrame",
+          "kind": "entry",
+          "comment": "NextBlockFrame: advance a block object's frame with wrap-around.\nIn: AX = frame, ES:BX -> block definition, DS:SI -> object | Out: AX = [SI+6] = (AX+1) mod frame count | Destroys: -\nDetails: Compares against the definition's word 0 (0x9F9). Called by DrawABackBlock."
+        },
+        {
+          "offset": "0xA04",
+          "name": "PutPixelInBack",
+          "kind": "entry",
+          "comment": "PutPixelInBack: set one terrain pixel: write it into the block's tile graphics (copy-on-write), redraw the block and set its PMASK bit.\nIn: CX = x, DX = y, AL = colour, DS = shared | Out: - | Destroys: BX, DI, BP, ES (AX, CX, DX, SI preserved)\nDetails: Ignored outside x in [MAP+0x14+0x10, MAP+0x18+0x150], y in [MAP+0x16+8, MAP+0x1A+0xB0] (0xA0B..0xA42). Tile t = low 10 bits of the map entry. t < wMaxUniqueBlock (shared style tile): a private tile wBlockAlloc++ is allocated, written into the map and the 128 bytes copied (0xA6A..0xAB7); wBlockAlloc reaching MaxBlockAlloc resets SP to pTopStack, sets the border colour to 1 (SetAttrRegister BX=0x111) and jumps to HangForever (0xB4B). Pixel byte in the planar tile = (y&7)*4 + (x&3)*0x20 + (x>>2 & 3) (0xACD..0xAF9). Then DrawBackBlock (flags 0) at the 16x8-aligned position and PMASK bit 0x80>>(x&7) of byte y*PMASK+0 + x>>3 is set - even when the colour is 0 (0xB20..0xB42)."
+        },
+        {
+          "offset": "0xB5D",
+          "name": "SetAttrRegister",
+          "kind": "entry",
+          "comment": "SetAttrRegister: write one VGA Attribute Controller register.\nIn: BL = register index, BH = value | Out: - | Destroys: - (ES, AX, DX, BX saved)\nDetails: Reads Input Status 1 (BIOS CRTC base 0040:0063 + 6) to reset the address/data flip-flop, writes BL then BH to 0x3C0, reads the status again and writes 0x20 (palette address source on, screen back on, 0xB61..0xB7E). Used with BX=0x111 (overscan/border colour 1) before the out-of-blocks hangs and BX=0x11 (border 0) in their dead tails."
+        },
+        {
+          "offset": "0xB84",
+          "name": "HangForever",
+          "kind": "entry",
+          "comment": "HangForever: infinite busy loop.\nIn: - | Out: never returns | Destroys: CX\nDetails: `mov cx,4000h` then `loop $ / jmp $-2` (0xB87..0xB89). Reached by `jmp short` from PutPixelInBack after the border has been set to colour 1 on unique-block exhaustion; the following bytes (0xB8B) are an unreachable border-reset tail."
+        },
+        {
+          "offset": "0xB8B",
+          "name": "RestoreOverscanAfterHang_B8B",
+          "kind": "jump",
+          "comment": "Unreachable tail: follows the infinite `loop $ / jmp $-2` hang at 0xB84..0xB8A (entered after setting the overscan colour via sub_B5D with BX=0x111). Decodes cleanly as push bx / mov bx,11h / call sub_B5D / pop bx / retf - i.e. the matching 'overscan back to 0' cleanup, never reached. Same pattern at 0x103C."
+        },
+        {
+          "offset": "0xB94",
+          "name": "PutBOBInBack",
+          "kind": "entry",
+          "comment": "PutBOBInBack: burn a sprite frame into the terrain (tile graphics + PMASK).\nIn: CX = x, DX = y, AX = sprite id, BX = frame, DS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES (DS, SI preserved)\nDetails: BlockDrawFlags = 0. The anchor (CX, DX before the frame offsets) must lie in x [MAP+0x14, MAP+0x18+0x150], y [MAP+0x16+8, MAP+0x1A+0xB0] (0xB9C..0xBC5) - unlike PutPixelInBack the left bound has no +0x10, and the sprite rectangle itself is not checked. Sprite bank from AX (0xBC7..0xBF0): bit 15+14 -> InternIndex/InternSeg, bit 15 only -> MaskIndex/MaskSeg, else SpriteIndex/SpriteShapeSeg; low 14 bits = shape, must be <= the table's count, BX <= the shape's frame count. Frame record = (x offset, y offset, pointer to an L2SS sprite header: width, height, 4 plane-stream pointers); offsets added, then BurnSpriteIntoBack (0xC0F)."
+        },
+        {
+          "offset": "0xC15",
+          "name": "BurnSpriteIntoBack",
+          "kind": "entry",
+          "comment": "BurnSpriteIntoBack: composite a sprite's opaque pixels into every map block it covers, then into PMASK.\nIn: CX = x, DX = y, DS:SI -> sprite header (+0 width, +2 height, +4..+0xA plane streams), SS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Builds a stack frame with the covered 16x8-block rectangle (columns/rows, 0xC17..0xC59) and 4 scratch-plane pointers into BOBBackPlaneBuffers (plane size = columns*4 * rows*8, 0xC68..0xC74). Pass 1 (0xCCA): BurnGatherCell per covered map entry - private copy of the tile, copied into scratch, 4-byte BOBBackCellList record. Pass 2: DecodeSpritePlanesIntoScratch draws the sprite into scratch (0xCF0). Pass 3 (0xD00): scratch copied back into every recorded tile (segment 0 = skipped cell). Pass 4 (0xD79): DrawBackBlock per recorded cell. Pass 5 (0xDA5): DecodeL2SSPlaneIntoBack x4 sets the sprite's pixels in PMASK (all cells, including skipped ones)."
+        },
+        {
+          "offset": "0xE03",
+          "name": "DecodeSpritePlanesIntoScratch",
+          "kind": "entry",
+          "comment": "DecodeSpritePlanesIntoScratch: decode a sprite's 4 L2SS planes into the burn/dig scratch planes.\nIn: BP -> BurnSpriteIntoBack frame ([BP+0..6] plane slots, [BP+0x14] plane size, [BP+0x16] scratch row bytes, [BP+0x1C] y, [BP+0x1E] x), DS:SI -> sprite header | Out: - | Destroys: AX, BX, CX, DX, DI, ES\nDetails: Start = (y&7)*row bytes + (x>>2 & 3) + BOBBackPlaneBuffers (0xE03..0xE1C). Row x&3 of PlaneSlotStrideTable/PlaneSlotDestAdjustTable decides which slot receives each successive plane pointer and whether it starts one byte later, so sprite plane p lands in pixel column phase (x+p)&3 (0xE24..0xE63). Then DecodeL2SSPlaneCopy for sprite planes [SI+4], [SI+6], [SI+8], [SI+0xA]."
+        },
+        {
+          "offset": "0xED4",
+          "name": "DecodeL2SSPlaneCopy",
+          "kind": "entry",
+          "comment": "DecodeL2SSPlaneCopy: decode one L2SS plane stream into a byte buffer, copying literal pixels.\nIn: DS:SI -> plane stream, ES:DI -> destination, [BP+0x16] = destination row stride, AH = CH = 0 | Out: SI past the 0xFF terminator | Destroys: AL, BX, CX, DL, DI\nDetails: Definition byte: high nibble, then low nibble. Nibble 0 = end of row (DI = row start + stride, 0xF12); bit 3 set = skip n&7 bytes; else copy n bytes (rep movsb, 0xEF3/0xF07). 0xFF ends the plane (0xED7). Same grammar as tools/src/lib/l2ss.js."
+        },
+        {
+          "offset": "0xF1A",
+          "name": "DecodeL2SSPlaneIntoBack",
+          "kind": "entry",
+          "comment": "DecodeL2SSPlaneIntoBack: set the PMASK bits of one L2SS plane's opaque pixels.\nIn: DS:SI -> plane stream, ES:DI -> PMASK byte of the plane's first pixel, DH = its bit, SS = shared | Out: - (DI, BP preserved) | Destroys: AX, BX, CX, DX, SI\nDetails: Same nibble grammar as DecodeL2SSPlaneCopy, but plane pixels are 4 screen pixels apart: each step rotates DH right 4 times, bumping DI on every byte crossing (0xF43..0xF57); literal runs OR DH into the mask byte and skip the literal bytes in the stream (`add si,cx`, 0xF5B..0xF88). End of row: DI = row start + PMASK+0, DH restored (0xFEF). Despite the name it writes the collision mask, not tile graphics."
+        },
+        {
+          "offset": "0xFFE",
+          "name": "BurnGatherCell",
+          "kind": "entry",
+          "comment": "BurnGatherCell: prepare one covered map cell for BurnSpriteIntoBack.\nIn: DS:SI -> 4-byte map entry, ES:BX -> next BOBBackCellList record, ES:DI -> scratch position, BP -> caller frame | Out: BX += 4 | Destroys: AX, CX, DX, SI, DS\nDetails: Map flag 0x1000 (first byte & 0x10) -> record segment 0 and nothing copied (0x10E2): such cells are never built into. Else tile t: t < wMaxUniqueBlock -> new private tile (wBlockAlloc++; on reaching MaxBlockAlloc: SP = pTopStack, border colour 1, inline busy hang at 0x1035), map entry and record updated, 128 bytes copied (0x1045..0x1081); otherwise t itself. Record = (tile segment MAP+0xE + t*8, t) (0x109C). Copies the tile's 4 planes x 8 rows x 4 bytes into scratch (row stride [BP+0x16], plane step [BP+0x14], 0x10A2..0x10DE)."
+        },
+        {
+          "offset": "0x103C",
+          "name": "RestoreOverscanAfterHang_103C",
+          "kind": "jump",
+          "comment": "Unreachable tail after the infinite hang at 0x1035..0x103B (out-of-unique-blocks path, overscan set to colour 1 via sub_B5D BX=0x111). push bx / mov bx,11h / call sub_B5D / pop bx / ret. Twin of 0xB8B."
+        },
+        {
+          "offset": "0x10EB",
+          "name": "TakeBOBFromBack",
+          "kind": "entry",
+          "comment": "TakeBOBFromBack: dig a sprite-shaped hole into the terrain (tile graphics + PMASK).\nIn: CX = x, DX = y, AX = sprite id, BX = frame, DS = shared | Out: - | Destroys: AX, BX, CX, DX, BP, ES (DS, SI, DI preserved)\nDetails: Same validation and sprite-bank selection as PutBOBInBack (0x10EE..0x1164), then DigSpriteFromBack."
+        },
+        {
+          "offset": "0x116E",
+          "name": "DigSpriteFromBack",
+          "kind": "entry",
+          "comment": "DigSpriteFromBack: remove a sprite's opaque pixels from every map block it covers and from PMASK.\nIn: CX = x, DX = y, DS:SI -> sprite header, SS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Same frame setup as BurnSpriteIntoBack, but 6-byte BOBBackCellList records (segment or 0 or 0xFFFF, tile, background tile). Pass 1: DigGatherCell per cell. Pass 2: EraseSpritePlanesInScratch zeroes the sprite's pixels in scratch (0x1249). Pass 3 (0x1259): segment 0 -> skip; 0xFFFF (map entry has the 0x4000 background flag) -> scratch written into tile [rec+2], then every pixel that is now 0 is filled from the background-layer tile [rec+4] (0x12A1..0x12AF) - digging reveals the second map layer; else plain write-back (CopyScratchCellToTile). Pass 4 (0x12C3): ClearL2SSPlaneInPMask x4. Pass 5 (0x1352): cells with record segment 0 (flag 0x1000, undiggable) get their 16x8 PMASK area forced to 0xFFFF. Pass 6 (0x13B2): DrawBackBlock per non-zero record; the `cmp ax,-1 / jne` at 0x13C1 targets the next instruction either way."
+        },
+        {
+          "offset": "0x13EB",
+          "name": "CopyScratchCellToTile",
+          "kind": "entry",
+          "comment": "CopyScratchCellToTile: copy one 16x8 cell from the scratch planes into a planar tile.\nIn: DS:SI -> scratch position, ES:DI -> tile (DI = 0), BP -> caller frame | Out: - | Destroys: AX, CX, DX, SI, DI\nDetails: 4 planes x 8 rows x 4 bytes (movsw x2), source row stride [BP+0x16], plane step [BP+0x14] (0x13EB..0x1426)."
+        },
+        {
+          "offset": "0x1429",
+          "name": "DigGatherCell",
+          "kind": "entry",
+          "comment": "DigGatherCell: prepare one covered map cell for DigSpriteFromBack.\nIn: as BurnGatherCell, 6-byte records | Out: BX += 6 | Destroys: AX, CX, DX, SI, DS\nDetails: Flag 0x1000 with a nonzero tile -> record segment 0 and the scratch cell zeroed (0x1567..0x15BD); with tile 0 it is handled normally. Tile in 1..wMaxUniqueBlock-1 -> private copy (0x144E..0x14B6); on reaching MaxBlockAlloc: SP = pTopStack, border colour 1, a finite 0x4000 delay, border 0 and RETF - with the reset stack this returns to whatever far frame sits at pTopStack (0x145A..0x1477). Map entry flagged 0x4000 -> record (0xFFFF, tile, background tile = low 10 bits of the entry 0x1ECC bytes later); else (segment, tile, 0) - except that the newly-allocated path writes the 0 to [rec+6], the next record's first word, instead of [rec+4] (0x14DF; overwritten by the next cell anyway). Copies the tile into scratch (0x1522..0x1563)."
+        },
+        {
+          "offset": "0x15C2",
+          "name": "EraseSpritePlanesInScratch",
+          "kind": "entry",
+          "comment": "EraseSpritePlanesInScratch: DigSpriteFromBack's twin of DecodeSpritePlanesIntoScratch.\nIn: as DecodeSpritePlanesIntoScratch | Out: - | Destroys: AX, BX, CX, DX, DI, ES\nDetails: Same plane-slot rotation through PlaneSlotStrideTable/PlaneSlotDestAdjustTable (0x15E3..0x1622), then DecodeL2SSPlaneErase for the 4 sprite planes."
+        },
+        {
+          "offset": "0x1653",
+          "name": "DecodeL2SSPlaneErase",
+          "kind": "entry",
+          "comment": "DecodeL2SSPlaneErase: zero the bytes covered by one L2SS plane's opaque pixels.\nIn: DS:SI -> plane stream, ES:DI -> destination, [BP+0x16] = row stride | Out: SI past 0xFF | Destroys: AX, BX, CX, DL, DI\nDetails: Same grammar as DecodeL2SSPlaneCopy, but literal runs skip their source bytes and store zeros (0x1676..0x167C, 0x168E..0x1696)."
+        },
+        {
+          "offset": "0x16A5",
+          "name": "ClearL2SSPlaneInPMask",
+          "kind": "entry",
+          "comment": "ClearL2SSPlaneInPMask: clear the PMASK bits of one L2SS plane's opaque pixels.\nIn: as DecodeL2SSPlaneIntoBack | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: Twin of DecodeL2SSPlaneIntoBack with `and al,ah` (AH = NOT DH) instead of OR (0x16EC..0x171F)."
+        },
+        {
+          "offset": "0x17A2",
+          "name": "DrawCursor",
+          "kind": "entry",
+          "comment": "DrawCursor: draw the mouse cursor: restore old background, clip, save new background, transparent blit.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (VGA GC registers + Map Mask restored)\nDetails: SaveVGARegs, CursorRestoreUnder; counter CursorState[0xD00] < 0 -> done. 16 rows from CURSOR+2-0x10 (clipped at 0 and 0xC8) and 4 bytes = 16 px from CURSOR+0-0x20 (clipped on the left only, 0x17B2..0x1802). Row pointer ScreenYTable entry -> [0xCDA]; column byte -> [0xCFC]. Plane = (x&3) + ScrollAdjust pel/2 while y < 0xB0 (inside the scrolling view), Map Mask from CursorPlaneMapMaskTable (0x1805..0x182D). Shape = far [0xCCE]:[0xCD0] + clip offset, 4 plane pointers 0x40 apart -> [0xCD2..0xCD8]. CursorSaveUnder, CursorDrawIfShown, then a positive counter is decremented towards 0 (0x185C..0x1869), RestoreVGARegs."
+        },
+        {
+          "offset": "0x1893",
+          "name": "CursorRestoreUnder",
+          "kind": "entry",
+          "comment": "CursorRestoreUnder: restore the screen bytes saved under the cursor, unless hidden by CursorOFF.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, BP\nDetails: Counter > 0: nothing (0x18CE). 0: falls into CursorRestoreUnderNow. Negative and != -2: same 16 x 5-byte copy without reprogramming the VGA (0x18D4..0x18F4). -2 (CursorOFF): nothing."
+        },
+        {
+          "offset": "0x189C",
+          "name": "CursorRestoreUnderNow",
+          "kind": "entry",
+          "comment": "CursorRestoreUnderNow: unconditionally restore the bytes saved under the cursor.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, BP\nDetails: GC Mode = 0x41 (write mode 1, latch copy), Map Mask 0xF; for 16 rows copies 5 bytes (20 px, all planes) from the save area at VRAM [0xCFE] (stride 0x60) back to the row addresses in CursorSaveRowAddrs (0x18AA..0x18CA). Called by CursorOFF and CursorRestoreUnder."
+        },
+        {
+          "offset": "0x18F8",
+          "name": "CursorSaveUnder",
+          "kind": "entry",
+          "comment": "CursorSaveUnder: save 16 rows x 5 bytes of VRAM under the cursor.\nIn: DS = shared, [0xCDA] = ScreenYTable pointer, [0xCFC] = column byte | Out: CursorSaveRowAddrs filled | Destroys: AX, BX, CX, DX, SI, DI, BP\nDetails: Latch copy (GC mode 0x41, Map Mask 0xF) from ScreenYTable row + column to the save area at VRAM [0xCFE] (stride 0x60), recording each source row address (0x1920..0x193A)."
+        },
+        {
+          "offset": "0x193E",
+          "name": "CursorDrawIfShown",
+          "kind": "entry",
+          "comment": "CursorDrawIfShown: draw the cursor shape when the visibility counter is 0.\nIn: DS = shared, CX = bytes per row, DX = rows | Out: - | Destroys: AX, BX, SI, DI, BP, ES\nDetails: BP = [0xCDA], BX = [0xCFC], DS:SI = shape far pointer [0xCCE], ES = A000, then CursorDrawShape (0x1945..0x1957)."
+        },
+        {
+          "offset": "0x1964",
+          "name": "CursorDrawShape",
+          "kind": "entry",
+          "comment": "CursorDrawShape: transparent 4-plane blit of the cursor shape.\nIn: CX = bytes per row, DX = rows, BP -> ScreenYTable entry, BX = column byte, SS = shared | Out: - | Destroys: AX, BX, SI, DI\nDetails: GC write mode 0; for each plane: Map Mask from [0xD02], rotated left after each plane and wrapping to plane 0 with BX+1 (0x19BD..0x19C7); source = plane pointer [0xCD2..0xCD8], 4 bytes per source row; zero bytes are skipped (0x1993..0x199E)."
+        },
+        {
+          "offset": "0x1A75",
+          "name": "SaveVGARegs",
+          "kind": "entry",
+          "comment": "SaveVGARegs: save GC registers 0-8 and the Sequencer Map Mask.\nIn: DS = shared | Out: SavedVGARegs (shared 0xD06) | Destroys: AX, CX, DX, DI, ES\nDetails: Index/read loop over 0x3CE/0x3CF (0x1A82..0x1A8B), then Sequencer index 2 via 0x3C4/0x3C5."
+        },
+        {
+          "offset": "0x1A97",
+          "name": "RestoreVGARegs",
+          "kind": "entry",
+          "comment": "RestoreVGARegs: restore the registers SaveVGARegs saved.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI\nDetails: Writes SavedVGARegs back to GC 0-8 and Map Mask (0x1AA2..0x1AB5)."
+        },
+        {
+          "offset": "0x1AB7",
+          "name": "CursorOFF",
+          "kind": "entry",
+          "comment": "CursorOFF: hide the cursor.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, BP\nDetails: Counter = -2 (the only value CursorRestoreUnder treats as \"already restored\"), then CursorRestoreUnderNow (0x1ABD)."
+        },
+        {
+          "offset": "0x1AC1",
+          "name": "CursorON",
+          "kind": "entry",
+          "comment": "CursorON: show the cursor.\nIn: DS = shared | Out: - | Destroys: -\nDetails: Counter = 1: the next DrawCursor only saves the background and decrements to 0, the one after draws."
+        },
+        {
+          "offset": "0x1AC8",
+          "name": "MakeCursorFan",
+          "kind": "entry",
+          "comment": "MakeCursorFan: select fan-shaped cursor AL.\nIn: AL = shape number | Out: - | Destroys: AX\nDetails: Shape offset (AL<<8) + 0x200 into the cursor-shape segment (each shape 0x100 bytes = 4 planes x 16 rows x 4 bytes) -> CURSOR+8 and CursorState+8 (0xD04)."
+        },
+        {
+          "offset": "0x1AD6",
+          "name": "MakeCursorBox",
+          "kind": "entry",
+          "comment": "MakeCursorBox: select the box cursor (shape offset 0x100).\nIn: - | Out: - | Destroys: -\nDetails: Skipped while PANEL+4 == 0xA (0x1AD6)."
+        },
+        {
+          "offset": "0x1AE4",
+          "name": "MakeCursorCross",
+          "kind": "entry",
+          "comment": "MakeCursorCross: select the cross cursor (shape offset 0).\nIn: - | Out: - | Destroys: -\nDetails: Skipped while PANEL+4 == 0xA (0x1AE4)."
+        },
+        {
+          "offset": "0x1AF2",
+          "name": "DrawDebug",
+          "kind": "entry",
+          "comment": "DrawDebug: print the developer HUD line in hex at the top-left of VRAM.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: FormatHexWord fills DebugHudText: U = SCREEN+8 (draw page), V = SCREEN+6, B = SCREEN+0xA, Sx = wBlockAlloc (shared 6, despite the label), Sy = MAP+2, pD = TimerTick, Cx = CURSOR+4, Cy = CURSOR+6 (0x1AF2..0x1B37). Font = GetMemPointer(MEM+2), segment kept in DebugFontSeg; each character drawn at VRAM 0.. with DrawDebugGlyph."
+        },
+        {
+          "offset": "0x1B8D",
+          "name": "DrawDebugGlyph",
+          "kind": "entry",
+          "comment": "DrawDebugGlyph: draw one 4x8 debug-font glyph.\nIn: AL = character, DS:SI -> font, ES:DI -> VRAM, DX = 0x3C4 | Out: DI += 1 (4 pixels) | Destroys: AX, CX\nDetails: Characters below 0x20 are ignored. Two glyphs per 64-byte block: (AL-0x20)>>1 selects the block, odd characters start 4 bytes in (0x1B8D..0x1B9F). Per plane one byte per row, 8 rows, source stride 8, destination stride 0x60."
+        },
+        {
+          "offset": "0x1BF5",
+          "name": "FormatHexWord",
+          "kind": "entry",
+          "comment": "FormatHexWord: write AX as 4 lowercase hex digits.\nIn: AX = value, DS:SI -> text | Out: SI += 4 | Destroys: BX (= HexDigits)\nDetails: Calls FormatHexByte for AH then falls into it for AL."
+        },
+        {
+          "offset": "0x1BFF",
+          "name": "FormatHexByte",
+          "kind": "entry",
+          "comment": "FormatHexByte: write AL as 2 hex digits.\nIn: AL, DS:SI, BX = HexDigits | Out: SI += 2 | Destroys: -\nDetails: High nibble via FormatHexNibble, then falls into it for the low nibble."
+        },
+        {
+          "offset": "0x1C0C",
+          "name": "FormatHexNibble",
+          "kind": "entry",
+          "comment": "FormatHexNibble: write the low nibble of AL as one hex digit.\nIn: AL, DS:SI, BX = HexDigits | Out: SI += 1 | Destroys: -\nDetails: `xlat cs:[bx]` (0x1C0E)."
+        },
+        {
+          "offset": "0x1C26",
+          "name": "DebugConsolePutChar",
+          "kind": "entry",
+          "comment": "DebugConsolePutChar: leftover debug text console: print one character.\nIn: AL = character | Out: - | Destroys: AX, DX, SI, DI, DS, ES\nDetails: Not referenced inside VGA.RKO; live by its mode-0 relocation (`mov si,2`, 0x1C27) that loads DS with the shared segment, like ViewPlaneMask. 0x0A = newline, 0x09 = tab to the next multiple of 8, 0x08 = backspace (draws a space via `push cs / call` DebugConsoleDrawChar), other characters fall into DebugConsoleDrawChar. 80 x 21 character cursor in DebugConsoleCursor. Far (retf)."
+        },
+        {
+          "offset": "0x1C40",
+          "name": "DebugConsoleDrawChar",
+          "kind": "entry",
+          "comment": "DebugConsoleDrawChar: draw AL at the debug-console cursor and advance it.\nIn: AL = character, DS = shared | Out: - | Destroys: AX, DX, SI, DI, ES\nDetails: Address = SCREEN+8 + SCREEN+0 + (SCREEN+2 & 3) + 0x608 + row*0x300 + column (0x1C41..0x1C64); glyph via DrawDebugGlyph from DebugFontSeg. Column wraps at 0x50, row at 0x15 triggers DebugConsoleScroll (0x1C8A..0x1CAE). Ends in retf."
+        },
+        {
+          "offset": "0x1CF4",
+          "name": "DebugConsoleScroll",
+          "kind": "entry",
+          "comment": "DebugConsoleScroll: scroll the debug console up one text row.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, ES\nDetails: Latch copy (GC mode 0x41) of 0x3C00 bytes from one row (0x300) below, then clears the last row with Set/Reset = 0 on all planes (0x1D29..0x1D43)."
+        },
+        {
+          "offset": "0x1D48",
+          "name": "DrawLemmings",
+          "kind": "entry",
+          "comment": "DrawLemmings: call every live lemming record's draw handler.\nIn: DS = shared | Out: - | Destroys: AX, CX, SI + the handlers' registers\nDetails: TotalReleased records from Lemmings (stride 0x42): skipped when flags (+0x12) bit 15 is set or x (+0) == -1, else CallLemmingDrawHandler (0x1D51..0x1D66)."
+        },
+        {
+          "offset": "0x1D69",
+          "name": "DrawBOBs",
+          "kind": "entry",
+          "comment": "DrawBOBs: draw every entry of the BOB queue.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: All 128 BOBList entries, regardless of BOBListPtr (relies on ResetBOBLst's zeroing): skip a null far pointer or null segment, or frame byte (+4) > the table's count (`ja`, so frame == count passes, 0x1D84). Frame record (x offset, y offset, sprite header) = table word [2 + frame*2]; DrawSpriteShape at (x+xoff, y+yoff) via a mode-2 CALLF (0x1DA7)."
+        },
+        {
+          "offset": "0x1DB5",
+          "name": "AnimateSpriteObject",
+          "kind": "entry",
+          "comment": "AnimateSpriteObject: advance a sprite object's frame counter by one.\nIn: AX = sprite id (bank bits 15/14 as PutBOBInBack, low byte = shape), DI -> object ([DI+6] frame), DS = shared | Out: CF clear = wrapped to 0, CF set = still running (always when PANEL+4 == 8) | Destroys: AX, SI, ES\nDetails: Shape frame count from the bank's index table (0x1DBC..0x1DEF). Unlike AnimateBlockObject it does not touch [DI+4]."
+        },
+        {
+          "offset": "0x1E06",
+          "name": "AnimateSpriteObjectDn",
+          "kind": "entry",
+          "comment": "AnimateSpriteObjectDn: step a sprite object's frame counter backwards.\nIn: as AnimateSpriteObject | Out: CF clear = reloaded, CF set otherwise | Destroys: AX, BX, SI, ES\nDetails: PANEL+4 == 8 (frozen) -> CF set at once (0x1E06). Decrements [DI+6]; any nonzero result (negative included) returns CF set; on reaching 0 it reloads it with the frame count itself (not count-1, 0x1E4D) - consistent with DrawBOBs accepting frame == count."
+        },
+        {
+          "offset": "0x1E57",
+          "name": "AddBOB",
+          "kind": "entry",
+          "comment": "AddBOB: append a sprite to the BOB draw queue, optionally auto-advancing its frame.\nIn: CX = x, DX = y, BX = frame, AX = sprite id (bits 15/14 bank, 0x1000 auto-advance, 0x800 one-shot, low byte shape), DS = shared | Out: CF set = queue full; else CF clear, BX = next frame (when auto-advancing), AX = id with 0x1800 cleared after a one-shot wrap | Destroys: DI, ES (SI, BP preserved)\nDetails: Full when BOBListPtr >= Lemmings (0x1402, 0x1E5B). Writes the 10-byte entry (x, y, frame word, far pointer to the shape's frame table, 0x1EA0..0x1EAD). With 0x1000 set and PANEL+4 != 8: BX+1, wrapping to 0 at the frame count; a wrap with 0x800 set also clears 0x1800 (0x1EAE..0x1ECD)."
+        },
+        {
+          "offset": "0x1EDB",
+          "name": "ResetBOBLst",
+          "kind": "entry",
+          "comment": "ResetBOBLst: empty the BOB draw queue.\nIn: DS = shared | Out: - | Destroys: AX, CX, DI, ES\nDetails: BOBListPtr = BOBList and 0x280 words zeroed (0x1EDF..0x1EEB)."
+        },
+        {
+          "offset": "0x1EEE",
+          "name": "CallLemmingDrawHandler",
+          "kind": "entry",
+          "comment": "CallLemmingDrawHandler: tail-jump to a lemming record's draw handler.\nIn: SI -> lemming record | Out: per handler | Destroys: AX + handler's\nDetails: `mov ax,[si+0Ah] / jmp ax` - the handler is a DRAW slot value (DrawHandler_SpriteShape or DrawHandler_CompiledFigure) copied into the record by PROCESS.RKO (e.g. `mov ax,[DRAW]; mov [si+0Ah],ax` at PROCESS 0x7DE7)."
+        },
+        {
+          "offset": "0x1EF3",
+          "name": "DrawHandler_SpriteShape",
+          "kind": "entry",
+          "comment": "DrawHandler_SpriteShape: draw a lemming record from its sprite frame table.\nIn: DS:SI -> lemming record, DS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Frame table far pointer +0x16 (null -> return). Frame = byte +0x14, plus byte +0x15 when the direction word +4 is negative (left-facing frames follow the right-facing ones, 0x1F03..0x1F0A); must be <= count. Position = (+0, +2) + (+0x1A, +0x1C) + the frame's own offsets. Flags +0x12 & 0x77C0 -> one-colour silhouette via DrawSpriteShapeSilhouette with AL = 0x94 (0x1F43..0x1F56), else DrawSpriteShape. Stored into DRAW slots 0/2 by InitVGA (0x3320, 0x3326)."
+        },
+        {
+          "offset": "0x1F5C",
+          "name": "DrawHandler_CompiledFigure",
+          "kind": "entry",
+          "comment": "DrawHandler_CompiledFigure: draw a lemming record as a hard-coded (compiled) 8x10 figure.\nIn: DS:SI -> lemming record, DS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Visible column/row of (x+[SI+0x1A], y+[SI+0x1C]) through TileColumnMap/TileRowMap as DrawBlock (0x1F5C..0x1F9A). Marks a rectangle in the current dirty map (DirtyMapPtrs[0], 0x1FE5) covering width +6 x height +8 (0x1FA2..0x2005). Destination = SCREEN+8 + BlockRowOffsets[row] + col*2 + SCREEN+0x1C + (y&7)*0x60 (0x2009..0x2032). Map Mask = plane 0, colours BL=2, BH=3, CL=1, or BL=1, BH=3, CL=2 when flags +0x12 & 0x77C0 (0x2060..0x206F); then calls CompiledFigureFrameTable[frame byte +0x14] (no bound check). PROCESS.RKO 0x7E06 selects this handler (DRAW+4) with width 8, height 10, offsets (-2,-10) and frame = ((x+0x1A)&7) | (direction & 8): 8 pre-shifted x phases x 2 directions. Stored into DRAW slot 4 by InitVGA (0x332C)."
+        },
+        {
+          "offset": "0x2094",
+          "name": "CompiledFigureFrame00",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame00: compiled sprite for CompiledFigureFrameTable entry 0 (x phase 0, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2094). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x211A",
+          "name": "CompiledFigureFrame01",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame01: compiled sprite for CompiledFigureFrameTable entry 1 (x phase 1, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x211A). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x21B5",
+          "name": "CompiledFigureFrame02",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame02: compiled sprite for CompiledFigureFrameTable entry 2 (x phase 2, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x21B5). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x224C",
+          "name": "CompiledFigureFrame03",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame03: compiled sprite for CompiledFigureFrameTable entry 3 (x phase 3, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x224C). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x22E1",
+          "name": "CompiledFigureFrame04",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame04: compiled sprite for CompiledFigureFrameTable entry 4 (x phase 4, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x22E1). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x236F",
+          "name": "CompiledFigureFrame05",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame05: compiled sprite for CompiledFigureFrameTable entry 5 (x phase 5, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x236F). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x2408",
+          "name": "CompiledFigureFrame06",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame06: compiled sprite for CompiledFigureFrameTable entry 6 (x phase 6, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2408). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x2490",
+          "name": "CompiledFigureFrame07",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame07: compiled sprite for CompiledFigureFrameTable entry 7 (x phase 7, facing right).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2490). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x2522",
+          "name": "CompiledFigureFrame08",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame08: compiled sprite for CompiledFigureFrameTable entry 8 (x phase 0, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2522). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x25A8",
+          "name": "CompiledFigureFrame09",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame09: compiled sprite for CompiledFigureFrameTable entry 9 (x phase 1, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x25A8). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x263B",
+          "name": "CompiledFigureFrame10",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame10: compiled sprite for CompiledFigureFrameTable entry 10 (x phase 2, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x263B). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x26C4",
+          "name": "CompiledFigureFrame11",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame11: compiled sprite for CompiledFigureFrameTable entry 11 (x phase 3, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x26C4). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x275D",
+          "name": "CompiledFigureFrame12",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame12: compiled sprite for CompiledFigureFrameTable entry 12 (x phase 4, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x275D). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x27EF",
+          "name": "CompiledFigureFrame13",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame13: compiled sprite for CompiledFigureFrameTable entry 13 (x phase 5, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x27EF). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x2885",
+          "name": "CompiledFigureFrame14",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame14: compiled sprite for CompiledFigureFrameTable entry 14 (x phase 6, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2885). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x2921",
+          "name": "CompiledFigureFrame15",
+          "kind": "entry",
+          "comment": "CompiledFigureFrame15: compiled sprite for CompiledFigureFrameTable entry 15 (x phase 7, facing left).\nIn: ES:DI -> VRAM cell (plane 0 selected), DX = 0x3C4, BL/BH/CL = the three figure colours | Out: - | Destroys: AX, DI\nDetails: Straight-line code: DI adjustments and `stosb` of BL/BH/CL with Map-Mask writes 0x202/0x402/0x802 between planes, i.e. the figure's pixels are baked into the instructions (first instruction at 0x2921). Called only through CompiledFigureFrameTable from DrawHandler_CompiledFigure."
+        },
+        {
+          "offset": "0x29BB",
+          "name": "BlitL2SSToVRAM",
+          "kind": "entry",
+          "comment": "BlitL2SSToVRAM: draw an L2SS sprite whose 4 plane streams follow each other, transparently, to VRAM.\nIn: DS:SI -> plane-0 stream, ES:DI -> VRAM | Out: SI past the 4th plane | Destroys: AX, BX, CX, DX, DI, BP\nDetails: GC write mode 0; for Map Mask 0x102/0x202/0x402/0x802 restarts at the same DI and calls BlitL2SSPlaneToVRAM (0x29BB..0x2A05). Used by the panel code: DrawPanel, DrawSelected, DrawPanelSlot, DrawIconText, DrawMapSize."
+        },
+        {
+          "offset": "0x2A09",
+          "name": "BlitL2SSPlaneToVRAM",
+          "kind": "entry",
+          "comment": "BlitL2SSPlaneToVRAM: decode one L2SS plane to VRAM.\nIn: DS:SI -> stream, ES:DI -> VRAM, AH = CH = 0 | Out: SI past 0xFF | Destroys: AL, BX, CX, DL, DI\nDetails: Nibble grammar of DecodeL2SSPlaneCopy: skip = `add di`, literal = rep movsb, end of row = row start + 0x60 (0x2A47)."
+        },
+        {
+          "offset": "0x2A4F",
+          "name": "DrawSpriteShape",
+          "kind": "entry",
+          "comment": "DrawSpriteShape: clip and draw a sprite onto the draw page, then mark the dirty map.\nIn: CX = x, DX = y (map coordinates), DS:SI -> sprite header (+0 width, +2 height, +4/+6/+8/+0xA plane streams), SS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Selects SpriteShapePlaneDraw_Normal as the per-plane callback, then DrawSpriteShapeBody: ClipSpriteToView (view x from MAP+0+0x10, width 0x170; y from MAP+2, height 0xB0) gives the left/top clip in BH/BL. With a left clip, row (clip&3) of SpriteClipSlotStrideTable/WidthAdjust/SkipAdjust rotates which sprite plane is drawn into which VGA plane and how many pixels each plane skips per row (0x2A88..0x2B1C); without one, SpriteXPhaseWidthAdjustTable row x&3 (0x2B1E). A top clip skips rows with SkipL2SSRows. Destination = y*0x60 + x>>2 + SCREEN+0x1C + SCREEN+8; SpritePlaneMapMaskRotation gives the per-plane Map Mask and byte step; the callback in SpriteShapePlaneDrawFn draws each non-empty plane (0x2C18..0x2C90). Finally marks the current dirty map (DirtyMapPtrs[0], 0x2CE3) cells under the drawn box (0x2C96..0x2CFE). There is no mirroring or orientation logic (corrects the earlier reading); the `test SCREEN+0x20,0C0h` at 0x2BAB selects between two identical loads of SCREEN+8."
+        },
+        {
+          "offset": "0x2A58",
+          "name": "DrawSpriteShapeSilhouette",
+          "kind": "entry",
+          "comment": "DrawSpriteShapeSilhouette: DrawSpriteShape variant drawing every opaque pixel in one colour.\nIn: AL = colour, rest as DrawSpriteShape | Out: - | Destroys: as DrawSpriteShape\nDetails: Stores AL in SpriteShapeColour and selects SpriteShapePlaneDraw_Alt (0x2A58..0x2A5F). Called with `push cs / call` from DrawHandler_SpriteShape (ends in the shared body's retf)."
+        },
+        {
+          "offset": "0x2A65",
+          "name": "DrawSpriteShapeBody",
+          "kind": "entry",
+          "comment": "DrawSpriteShapeBody: common body of DrawSpriteShape and DrawSpriteShapeSilhouette.\nIn: as DrawSpriteShape, SpriteShapePlaneDrawFn set | Out: - | Destroys: as DrawSpriteShape\nDetails: See DrawSpriteShape. Stack frame: [BP+0x28] top clip, [BP+0x29] left clip, [BP+0x2A] visible rows, [BP+0x2C] visible width, [BP+0x2E] y, [BP+0x30] x (pushed at 0x2A72..0x2A76)."
+        },
+        {
+          "offset": "0x2D07",
+          "name": "SkipL2SSRows",
+          "kind": "entry",
+          "comment": "SkipL2SSRows: advance an L2SS plane stream past CX rows.\nIn: DS:SI -> stream, CX = rows, AH = 0 | Out: SI advanced (stops at 0xFF) | Destroys: AL, CX, DL\nDetails: Literal nibbles skip their bytes, skip nibbles nothing, nibble 0 ends a row (0x2D07..0x2D33)."
+        },
+        {
+          "offset": "0x2DD6",
+          "name": "ClipSpriteToView",
+          "kind": "entry",
+          "comment": "ClipSpriteToView: clip a sprite rectangle against the scrolling view.\nIn: CX = x, DX = y, DI = width, BP = height (map coordinates) | Out: CF set = fully outside; else CX/DX = view-relative position, DI/BP = visible width/height, BH = pixels clipped on the left, BL = rows clipped on top | Destroys: AX\nDetails: View = x MAP+0+0x10 .. +0x170, y MAP+2 .. +0xB0 (0x2DDC..0x2E17). Each axis is clipped on one side only: a sprite that starts before the view edge (left/top) skips the right/bottom clamp (`jmp 0x2DFC` at 0x2DF1, `jmp 0x2E19` at 0x2E0E), so only sprites larger than the view would overrun."
+        },
+        {
+          "offset": "0x2E36",
+          "name": "SpriteShapePlaneDraw_Normal",
+          "kind": "entry",
+          "comment": "SpriteShapePlaneDraw_Normal: per-plane callback of DrawSpriteShape: copy one plane's opaque pixels.\nIn: DS:SI -> plane stream, ES:DI -> VRAM, CX = rows, DX = visible bytes per row, BX = pixels to skip at each row start (left clip) | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: Nibble grammar of DecodeL2SSPlaneCopy with row stride 0x60; BX = 0 takes the unclipped fast path (0x2F6C); otherwise the first BX pixels of each row are consumed without drawing (0x2E64..0x2E8C) and the row is cut at DX bytes. Stored into SpriteShapePlaneDrawFn by DrawSpriteShape (0x2A4F)."
+        },
+        {
+          "offset": "0x3012",
+          "name": "SpriteShapePlaneDraw_Alt",
+          "kind": "entry",
+          "comment": "SpriteShapePlaneDraw_Alt: per-plane callback of DrawSpriteShapeSilhouette: draw one plane's opaque pixels in SpriteShapeColour.\nIn: as SpriteShapePlaneDraw_Normal | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: Same clipping structure as SpriteShapePlaneDraw_Normal, but stores SpriteShapeColour (`mov ah,ss:[0EFAh]`, 0x3070/0x30BB) for each literal pixel instead of copying it. Stored into SpriteShapePlaneDrawFn by DrawSpriteShapeSilhouette (0x2A5C)."
+        },
+        {
+          "offset": "0x3286",
+          "name": "InitVGA",
+          "kind": "entry",
+          "comment": "InitVGA: initialise VGA.RKO's shared state and fetch its memory blocks.\nIn: DS = SS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: Zeroes 0x42A bytes from SCREEN. CRTC/status ports are fixed to 0x3D4/0x3DA (the BIOS 0040:0063 read at 0x3297 is overwritten at once). Page start addresses SCREEN+0x14/0x16/0x18 = 0x5D60/0x0F60/0xAB60; MAP+0 rounded down to 16, SCREEN+2 = MAP+0>>2, SCREEN+0 = (MAP+2&7)*0x60; SCREEN+6/8/0xA = page starts + SCREEN+2; SCREEN+0xC = SCREEN+0x10 = 0xD0, SCREEN+0xE = 0x60, SCREEN+0x12 = 0xF960 (0x32AA..0x330E). DirtyMapPtrs = DirtyMapA/B; DRAW = 0x1EF3, 0x1EF3, 0x1F5C; cursor x 0xB0, y 0x60, save area 0x54, counter 2. GetMemPointer (ErrorHandler on CF): MEM+0xE -> cursor shapes (CURSOR+8/+0xA), MEM+0 with AX = SpriteAlloc -> tile graphics segment MAP+0xE, MEM+8 -> map far pointer MAP+0xA/+0xC, MEM+0 -> SpriteShapeSeg, MEM+0x14 -> MaskSeg, MEM+0x16 -> InternSeg, MEM+4 -> far pointer stamped into every Lemmings record +0x16/+0x18 (0x3421..0x3430). PanelRowTable = 40 rows x 0x60 + 8 repeats; BlockDataSeg = SS. `mov bx,[BlockIndex]` (0x33BE) and `mov si,0CA2h` (BackBlockList, 0x33C2) are dead: both registers are reloaded before use."
+        },
+        {
+          "offset": "0x3433",
+          "name": "SetLevelColours",
+          "kind": "entry",
+          "comment": "SetLevelColours: prepare LevelPalette, black out the DAC and arm a fade-in.\nIn: DS = SS = shared | Out: fFade = 8 | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: FadeWorkPalette zeroed (0x3433..0x343F). The first 16 colours of LevelPalette are copied to colours 148..163 (0x33D3) and colours 149 and 150 of that copy swapped (0x344C..0x3462). fFade = 8 (fade towards LevelPalette). If MonoFlag is nonzero, every LevelPalette entry becomes grey = (R*0x4C + G*0x97 + B*0x1C) >> 8 (0x346B..0x34AD) - the old header had this condition inverted. Finally SetVGACols uploads the all-black FadeWorkPalette (256 colours); FadePalette then ramps it in."
+        },
+        {
+          "offset": "0x34BB",
+          "name": "FadePalette",
+          "kind": "entry",
+          "comment": "FadePalette: one step of the palette fade state machine.\nIn: DS = shared | Out: fFade bits cleared when done | Destroys: AX, BX, CX, DX, SI, DI\nDetails: fFade bit 0: every FadeWorkPalette byte +4 up to 0x3F - a fade to white (0x34C2..0x34E6); else bit 3: each byte moves by at most +-4 towards LevelPalette (0x34EF..0x352C); else bit 2: every byte -4 down to 0 (0x3544..0x3566). A bit is cleared when nothing changed; then SetVGACols uploads FadeWorkPalette."
+        },
+        {
+          "offset": "0x3569",
+          "name": "SetMode",
+          "kind": "entry",
+          "comment": "SetMode: reset the CRTC to the game's 384-pixel-wide virtual screen with a status-panel split.\nIn: DS = shared | Out: AX = 0 | Destroys: BX, CX, DX, SI, DI, ES\nDetails: Copies DefaultHighPaletteRGB to LevelPalette colours 128..147, SetLevelColours, CRTC Offset (0x13) = 0x30 (0x60 bytes per row), SetCRTCLineCompare(0x13F) (0x3580..0x358D). No BIOS mode set and no unchaining here (corrects the old header) - the mode is assumed to be unchained already (GALSetMode)."
+        },
+        {
+          "offset": "0x35CF",
+          "name": "GALSetMode",
+          "kind": "entry",
+          "comment": "GALSetMode: unchain VGA mode 13h into planar mode X for the front end.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: SetLevelColours; Sequencer Memory Mode bit 3 (chain-4) cleared, CRTC Underline bit 6 (doubleword) cleared, CRTC Mode Control bit 6 (byte mode) set, Offset = 0x28 (320 px), SetCRTCLineCompare(0x190) = no split (0x35D3..0x35FC). MAP1+0/+2 = 0; SCREEN+0x14/0x16/0x18 = 0, 0, 0xAB60 and SCREEN+6/8/0xA = 0, 0, 0xAB60."
+        },
+        {
+          "offset": "0x3630",
+          "name": "AnimSetMode",
+          "kind": "entry",
+          "comment": "AnimSetMode: video setup for DO_THE_ANIM.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: ClearVRAM (mode-2 CALLF 36CBh), the same unchaining as GALSetMode with Offset 0x28, SetLevelColours, MAP1+0/+2 = 0, SetScroll(AX = 0) (0x366B). Only caller: DO_THE_ANIM (0x4B22)."
+        },
+        {
+          "offset": "0x3671",
+          "name": "SetCRTCLineCompare",
+          "kind": "entry",
+          "comment": "SetCRTCLineCompare: program the 10-bit CRTC Line Compare (split-screen) value.\nIn: AX = scan line, DS = shared | Out: - | Destroys: AX, BX, CX, DX\nDetails: Low 8 bits to CRTC 0x18 (0x3685..0x3689), bit 8 to Overflow (7) bit 4, bit 9 to Maximum Scan Line (9) bit 6 (0x367B..0x36A9), via the CRTC port in BIOS+2. SetMode uses 0x13F, GALSetMode 0x190 (beyond the screen = no split)."
+        },
+        {
+          "offset": "0x36AB",
+          "name": "ReSetMode",
+          "kind": "entry",
+          "comment": "ReSetMode: no-op.\nIn: - | Out: - | Destroys: -\nDetails: A single retf."
+        },
+        {
+          "offset": "0x36AC",
+          "name": "WaitBlank",
+          "kind": "entry",
+          "comment": "WaitBlank: swap the double-buffered draw-state pairs (no waiting).\nIn: DS = shared | Out: - | Destroys: AX\nDetails: Swaps DirtyMapPtrs[0]/[1], SCREEN+0x1C/+0x1E and SCREEN1+0x1C/+0x1E (an L2.RKO snapshot block). No port I/O or retrace poll despite the name."
+        },
+        {
+          "offset": "0x36CB",
+          "name": "ClearVRAM",
+          "kind": "entry",
+          "comment": "ClearVRAM: zero all 256 KB of planar VRAM.\nIn: - | Out: - | Destroys: AX, CX, DX, DI, ES\nDetails: GC Set/Reset = 0 with Enable Set/Reset = 0xF, mode 0x40, Bit Mask 0xFF, Map Mask 0xF, then 65536 `stosb` at A000:0 (0x36CB..0x36F4)."
+        },
+        {
+          "offset": "0x36F6",
+          "name": "CycleOutline",
+          "kind": "entry",
+          "comment": "CycleOutline: rotate colours 145..147 in LevelPalette and FadeWorkPalette and upload them.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: Rotates the three RGB triples at LevelPalette+0x1B3 (0x33CA) and FadeWorkPalette+0x1B3 (0x36CA) by one colour, then writes FadeWorkPalette colours 145..147 to the DAC (index 0x91, 3 colours, 0x3734..0x3750)."
+        },
+        {
+          "offset": "0x3753",
+          "name": "SetVGACols",
+          "kind": "entry",
+          "comment": "SetVGACols: upload RGB triples to the VGA DAC.\nIn: DS:SI -> RGB triples (6-bit), CH = first colour, CL = count (0 = 256) | Out: - | Destroys: AX, CX, DX, SI\nDetails: cli, port 0x3C8 := CH, 3 x outsb-style writes to 0x3C9 per colour, sti (0x3753..0x376F)."
+        },
+        {
+          "offset": "0x3771",
+          "name": "GetVGACols",
+          "kind": "entry",
+          "comment": "Not exported, unreferenced; exact read-side mirror of SetVGACols (0x3753): cli, DAC Read Index port 0x3C7 := CH, then 3x `in al,dx / stosb` per colour from port 0x3C9, CL colours (0 = 256), sti, retf. Name invented by symmetry with SetVGACols."
+        },
+        {
+          "offset": "0x3791",
+          "name": "DrawFillPixels",
+          "kind": "entry",
+          "comment": "DrawFillPixels: plot the pending pixels of the four FillTable groups.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: FillTable (import) = 4 groups of 0x1E8 bytes: state word, 3 more words, 80 records (x, y, keep). Groups with state 0 are skipped. Each record with x|y != 0 whose cell is visible (TileColumnMap < 0x2D, TileRowMap < 0x18) marks its cell in the current dirty map (DirtyMapPtrs[0], 0x380E) and writes colour 3 to the draw page (Map Mask and byte step from FillPixelPlaneTable[x&7]); records with keep == 0 then have x and y cleared (0x3859..0x3863). A group whose state is 4 is reset to 0 afterwards (0x3871)."
+        },
+        {
+          "offset": "0x3886",
+          "kind": "jump",
+          "comment": "Unreferenced 4-byte tail of DrawFillPixels (pop ax / pop di / jmp short 0x387A) sitting between the routine's retf (0x3885) and the FillPixelPlaneTable at 0x388A; an alternate outer-loop exit that skips the `cmp ax,4` reset. Dead but coherent code."
+        },
+        {
+          "offset": "0x38AA",
+          "name": "DrawPointList",
+          "kind": "entry",
+          "comment": "DrawPointList: trace a chain-coded point list onto the draw page, optionally stopping at solid terrain.\nIn: CX = x, DX = y (map), DS:SI -> table of list offsets, BX = list index, AL = step count (0 = take it from the list's first byte), AH = flags (bit 7 mirror x, bit 6 stop on PMASK hit) | Out: AX = steps done (AL - remaining), CF set = stopped on terrain | Destroys: BX, CX, DX, SI, DI, BP, ES\nDetails: List: [count], start dx, start dy (signed bytes, dx negated when mirrored), then one 3-bit direction per nibble (high first) dispatched through PointListStepTable - 0 up, 1 up-right, 2 right, 3 down-right, 4 down, 5 down-left, 6 left, 7 up-left, second half mirrored (0x39CC..0x3A4C). Every on-screen point is plotted in colour 4 and its cell in the current dirty map (DirtyMapPtrs[0], 0x399F/0x3A13) marked; [BP+0xD] low nibble keeps view-clip flags (x < 0, x > 0x180, y < 0, y > 0xD0 at the start; the step routines use 0x160 and 0x10 for x). With bit 6 the PMASK bit under each point is tested (0x39AA, 0x3A1E). No self-modifying code: 0x38AE.. written by the strip routines is shared-chunk DirtyMapA."
+        },
+        {
+          "offset": "0x3A95",
+          "name": "PointStepUp",
+          "kind": "entry",
+          "comment": "PointStepUp: DrawPointList step: y-1.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PMASK pointer -= row bytes, DI -= 0x60, clip bit 0 = (y < 0)."
+        },
+        {
+          "offset": "0x3AAC",
+          "name": "PointStepDown",
+          "kind": "entry",
+          "comment": "PointStepDown: DrawPointList step: y+1.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PMASK pointer += row bytes, DI += 0x60, clip bits 0 (y < 0) and 1 (y > 0xD0)."
+        },
+        {
+          "offset": "0x3AD1",
+          "name": "PointStepDownRight",
+          "kind": "entry",
+          "comment": "PointStepDownRight: DrawPointList step: down then right.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PointStepDown, then jumps to PointStepRight."
+        },
+        {
+          "offset": "0x3AD6",
+          "name": "PointStepUpRight",
+          "kind": "entry",
+          "comment": "PointStepUpRight: DrawPointList step: up then right.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PointStepUp, then falls into PointStepRight."
+        },
+        {
+          "offset": "0x3AD9",
+          "name": "PointStepRight",
+          "kind": "entry",
+          "comment": "PointStepRight: DrawPointList step: x+1.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: Map-Mask plane bit [BP+5] rotated left (wrap at 0x10 -> DI+1, plane 0), PMASK bit [BP+3] rotated right (carry -> BX+1), clip bits 3 (x < 0) and 2 (x > 0x160)."
+        },
+        {
+          "offset": "0x3B0A",
+          "name": "PointStepDownLeft",
+          "kind": "entry",
+          "comment": "PointStepDownLeft: DrawPointList step: down then left.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PointStepDown, then jumps to PointStepLeft."
+        },
+        {
+          "offset": "0x3B0F",
+          "name": "PointStepUpLeft",
+          "kind": "entry",
+          "comment": "PointStepUpLeft: DrawPointList step: up then left.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: PointStepUp, then falls into PointStepLeft."
+        },
+        {
+          "offset": "0x3B12",
+          "name": "PointStepLeft",
+          "kind": "entry",
+          "comment": "PointStepLeft: DrawPointList step: x-1.\nIn: DrawPointList frame | Out: - | Destroys: -\nDetails: Plane bit rotated right (wrap -> DI-1, plane 3), PMASK bit rotated left (carry -> BX-1), clip bit 3 = (x <= 0x10) - a different left bound from DrawPointList's own x < 0 test."
+        },
+        {
+          "offset": "0x3B32",
+          "name": "DrawExpPoints",
+          "kind": "entry",
+          "comment": "DrawExpPoints: plot 80 particle points around a position in cycling colours.\nIn: CX = x, DX = y (map), DS:SI -> 80 (dx, dy) signed byte pairs, AL = first colour | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: dx = -0x80 marks an unused entry (skipped without advancing the colour, 0x3B69). Points outside view x 0x11..0x16F or y 0..0xCF are not drawn but still advance the colour. Drawn points: one pixel of colour AL on the draw page (Map Mask from ExpPointPlaneMapMask), cell in the current dirty map (DirtyMapPtrs[0], 0x3BCE) marked; colour = (AL+1) & 0xF per point (0x3BD8). The particle frames live in PROCESS.RKO (53 x 0xA0 bytes at 0x15C4)."
+        },
+        {
+          "offset": "0x3BF0",
+          "name": "DrawPanel",
+          "kind": "entry",
+          "comment": "DrawPanel: draw the skill panel: full build on first call, else update the selection.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: PANEL+0xE bit 3 clear -> full build (0x3C96): Keys |= 0x8000 (busy), set bit 3, ClearPanel, PANEL+0 = GetMemPointer(MEM+0x10) segment of the panel graphics (MEMError on CF), PT+0xD = same segment, PT+0xF = 0x640; DrawPanelSlot for slots 0..11; PanelExtraIconTable's 3 GALData sprites via BlitL2SSToVRAM; DrawTextDispatchChangedFields; DrawSelected. Bit 3 set: if bit 2 clear and bit 0 set -> JMPF DrawText. Else clear bit 2; if the selection changed (PANEL+6 != PANEL+4): CursorOFF when the cursor is in the panel (CURSOR+2 >= 0xA0, PanelBusyFlag), DrawPanelSlot for the old and new slot, PANEL+0xE |= 1, both slots' bits from PanelFieldBitTable into PANEL+0xC, DrawTextDispatchChangedFields, DrawSelected, CursorON if hidden (0x3C07..0x3C72). Keys bit 15 cleared on exit."
+        },
+        {
+          "offset": "0x3D1A",
+          "name": "DrawSelected",
+          "kind": "entry",
+          "comment": "DrawSelected: draw the selection frame on the current panel slot.\nIn: DS = shared | Out: PANEL+6 = PANEL+4 | Destroys: AX, BX, SI, DI, ES\nDetails: Slot = PANEL+4; PANEL raw frame 5 for skill slots 0..7, frame 4 for slots 8..11 (byte offsets 0xA/8 into the frame pointer table, 0x3D25..0x3D35), drawn with BlitL2SSToVRAM at PanelIconRectTable[slot].dest. PANEL raw frames: pointer table at 0x1590 in the panel graphics segment, offsets relative to 0x1590 (PANEL.DAT's raw-format tail, as documented). Keys bit 15 set during the call and restored."
+        },
+        {
+          "offset": "0x3D64",
+          "name": "DrawPanelSlot",
+          "kind": "entry",
+          "comment": "DrawPanelSlot: redraw one panel slot: background rectangle, then its icon.\nIn: BX = slot 0..11, DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, ES\nDetails: Copies the slot's rectangle from the panel graphics (PANEL+0 segment; PanelIconRectTable source offset, rows<<8|bytes) plane by plane to VRAM (0x3D84..0x3DB6). Slots 0..7: GALData sprite table entry [slot] (+0x1100), if nonzero, drawn at dest + adjust (0x3DBB..0x3DD4); slots 8..11: PANEL raw frame slot-8 (0x3DD9..0x3DFA)."
+        },
+        {
+          "offset": "0x3E5F",
+          "name": "DrawText",
+          "kind": "entry",
+          "comment": "DrawText: refresh the changed panel text/number fields.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: If PANEL+0xE has bit 1 set and bit 0 clear there is nothing pending (0x3E5F..0x3E6B). Otherwise Keys |= 0x8000, DrawTextDispatchChangedFields, plus DrawSelected when the low byte of the change mask PANEL+0xC was nonzero, Keys &= 0x7FFF. Export offset 0x3E5F (Ghidra's stale entry 0x3E60 is suppressed)."
+        },
+        {
+          "offset": "0x3E99",
+          "name": "DrawTextDispatchChangedFields",
+          "kind": "entry",
+          "comment": "DrawTextDispatchChangedFields: call the handlers of the panel fields marked in the change mask.\nIn: DS = shared | Out: PANEL+0xC = 0 | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: PANEL+0xE bit 1 clear (first time): set it and call all 12 handlers (0x3ED7..0x3EF8). Bit 1 and bit 0 set: clear bit 0, take and clear PANEL+0xC and call the handler of each set bit 0..11 (0x3EA4..0x3ED4). Handler call: SI = DrawTextFieldTable[i].record (DT_icon1..8, DTmain_txt, DTin_txt, DTout_txt, DTtime_txt), DI = IconVals + i."
+        },
+        {
+          "offset": "0x3EFB",
+          "name": "DrawPanelField_ViaDTGetValIconText",
+          "kind": "entry",
+          "comment": "DrawPanelField_ViaDTGetValIconText: draw a skill slot's two-digit counter.\nIn: SI -> DT_iconN record (x, y, text word), DI -> IconVals + slot | Out: [SI+4] = ASCII digits | Destroys: AX, BX, CX, DX\nDetails: Skipped when the word IconsType[slot] is 0 (0x3EFB..0x3F0A). Value = byte [DI]; DTGetVal, then DrawIconText at (x, y)."
+        },
+        {
+          "offset": "0x3F21",
+          "name": "DrawPanelField_ViaTextRkoPrintText",
+          "kind": "entry",
+          "comment": "DrawPanelField_ViaTextRkoPrintText: draw a free-text panel field with TEXT.RKO.\nIn: SI -> DT text record (DTmain_txt/DTin_txt/DTout_txt/DTtime_txt) | Out: - | Destroys: per PrintText\nDetails: BP = PT, far call PrintText (name relocation, 0x3F24). The only caller of PrintText in the game."
+        },
+        {
+          "offset": "0x3F2A",
+          "name": "DTGetVal",
+          "kind": "entry",
+          "comment": "DTGetVal: convert 0..99 to two ASCII digits.\nIn: AL = value | Out: AL = tens digit, AH = ones digit (ASCII) | Destroys: BX\nDetails: Repeated subtraction of 10 (0x3F2E..0x3F32), +0x3030."
+        },
+        {
+          "offset": "0x3F70",
+          "name": "DrawIconText",
+          "kind": "entry",
+          "comment": "DrawIconText: draw a two-digit counter box on the panel.\nIn: CX = x, DX = y, AL = tens digit, AH = ones digit (ASCII), DS = shared | Out: - | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Copies the 4-byte x 9-row background block at offset 0x1500 of the panel graphics to y*0x60 + x>>2, plane by plane (0x3F70..0x3FC4); then PANEL raw frame 6+tens and frame 16+ones with BlitL2SSToVRAM at the same address (0x3FCE..0x4014) - separate digit sets for the left and right position."
+        },
+        {
+          "offset": "0x4019",
+          "name": "DrawMapSize",
+          "kind": "entry",
+          "comment": "DrawMapSize: draw a map-size indicator frame on the panel.\nIn: AX = indicator index, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: PANEL raw frame AX+12 drawn with BlitL2SSToVRAM at VRAM offset 0x2C (0x401A..0x403D)."
+        },
+        {
+          "offset": "0x4042",
+          "name": "ClearPanel",
+          "kind": "entry",
+          "comment": "ClearPanel: fill the panel area with colour 0x8F.\nIn: - | Out: - | Destroys: AX, CX, DX, DI, ES\nDetails: 41 rows x 80 bytes (320 px, all planes) from VRAM 0, row stride 0x60 (0x4064..0x4075)."
+        },
+        {
+          "offset": "0x4078",
+          "name": "DrawChar",
+          "kind": "entry",
+          "comment": "DrawChar: draw an opaque 8x8 font glyph directly to VRAM.\nIn: AX = x, BX = text row y (pixels), DX = character, DS:SI -> font | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP\nDetails: DI = y*0x60 + x>>2; glyph = font + (DX-0x20)*64 (4 planes x 8 rows x 2 bytes); DrawCharPlaneTable row x&3 gives each plane's Map Mask and byte step (0x40A8..0x40D5). The dead DrawChar_EraseCell follows."
+        },
+        {
+          "offset": "0x40D8",
+          "name": "DrawChar_EraseCell",
+          "kind": "jump",
+          "comment": "Unreferenced; follows DrawChar's retf (0x40D7) and duplicates DrawChar's per-plane loop (0x40B5..0x40D7) with `xor al,al / stosb` instead of movsb - an erase-glyph-cell variant that relies on BP/DI being prepared exactly as DrawChar's prologue does. Uses the same DrawCharPlaneTable at 0x40FD. Dead but coherent code."
+        },
+        {
+          "offset": "0x4119",
+          "name": "DrawMChar",
+          "kind": "entry",
+          "comment": "DrawMChar: draw an 8x8 font glyph transparently (zero pixels skipped).\nIn: as DrawChar | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP\nDetails: Space (0x20) draws nothing (0x411C); glyph = font + (DX-0x21)*64 - the masked font has no space glyph. Each source byte is written only when nonzero (0x416D..0x4190). Not a solid fill (corrects the earlier reading)."
+        },
+        {
+          "offset": "0x419A",
+          "name": "ReplaceBack",
+          "kind": "entry",
+          "comment": "ReplaceBack: restore the draw page from the background buffer where the dirty map says so.\nIn: DS = shared | Out: current dirty map cleared | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: SCREEN+0x20 bits 0x200/0x100: whole-page latch copy instead (0x42EA: SCREEN+0xA page to SCREEN+8, split around 0xF60/0xF360 depending on bits 0x40/0x80). Otherwise first the edge copies for bits 8/0x10/4/2 (CopyRightEdgeToDrawPage, CopyLeftEdgeToDrawPage, CopyTopRowToDrawPage, CopyBottomRowToDrawPage, 0x42D2..0x42E7), then for each of 26 rows the runs of 1-bytes in the current dirty map (DirtyMapPtrs[0], 0x4207; A or B, WaitBlank swaps them) (repne/repe scasb, 0x422A..0x4247) are copied as 8x8 cells with latches (GC mode 0x41) from the background row (PageRowAddrTableA + SCREEN+2&~3) to the draw page row (SCREEN+8 + row*0x300); the direction swaps when SCREEN+0x20 & 0xC0. Finally that map is zeroed (0x423A) (0x270 words)."
+        },
+        {
+          "offset": "0x439C",
+          "name": "CopyRightEdgeToDrawPage",
+          "kind": "entry",
+          "comment": "CopyRightEdgeToDrawPage: latch-copy the rightmost 16-pixel column of the background to the draw page.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: 26 tile rows x 8 lines x 4 bytes at byte column 0x5C, from PageRowAddrTableA rows + (SCREEN+2&~3) to SCREEN+8 (0x43AB..0x441F)."
+        },
+        {
+          "offset": "0x4423",
+          "name": "CopyLeftEdgeToDrawPage",
+          "kind": "entry",
+          "comment": "CopyLeftEdgeToDrawPage: latch-copy the leftmost 16-pixel column of the background to the draw page.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: As CopyRightEdgeToDrawPage at byte column 0."
+        },
+        {
+          "offset": "0x44A4",
+          "name": "CopyTopRowToDrawPage",
+          "kind": "entry",
+          "comment": "CopyTopRowToDrawPage: latch-copy the top tile row (8 lines) of the background to the draw page.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, ES\nDetails: 0x300 bytes from background row 0 to SCREEN+8 (0x44B2..0x44D9)."
+        },
+        {
+          "offset": "0x44DD",
+          "name": "CopyBottomRowToDrawPage",
+          "kind": "entry",
+          "comment": "CopyBottomRowToDrawPage: latch-copy the bottom tile row (row 24) of the background to the draw page.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI, DI, ES\nDetails: 0x300 bytes from background row 24 (table entry +0x30) to SCREEN+8+0x4800 (0x44EB..0x4517)."
+        },
+        {
+          "offset": "0x451C",
+          "name": "SetScroll",
+          "kind": "entry",
+          "comment": "SetScroll: program the CRTC start address/pel panning for the current scroll and rebuild ScreenYTable.\nIn: AX = scroll speed index (clamped to 3), DS = shared | Out: ScrollAdjust set | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: Start = (SCREEN1+2 & 3) + SCREEN1+0 + page part + 0x608: page part = 0xA860 + (SCREEN1+2 & ~3) when SCREEN1+0x20 bit 0, 0xC60 + (SCREEN1+2 & ~3) when bit 6, else SCREEN1+6 (0x4531..0x456C). Pel pan = (MAP1+0*2) & 7. SCROLLflags1 & 0x32: ScrollRowAdjustDown/Up[speed] (0x20 = down) added, stored in ScrollAdjust+4; & 0xC8: pel pan and start adjust from ScrollPelPanTableA/StartAdjustTableA (0x80) or the B tables, stored in ScrollAdjust+0/+2 (0x45A0..0x45CB). SetCRTCStartAndPan, then ScreenYTable = 160 rows from the start address in 0x60 steps (0x45D3..0x45DF)."
+        },
+        {
+          "offset": "0x4602",
+          "name": "SetScrollNoPan",
+          "kind": "entry",
+          "comment": "SetScrollNoPan: program the CRTC from SCREEN1/MAP1 without SetScroll's scroll-flag adjustments.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX\nDetails: Not referenced inside VGA.RKO; live by its SCREEN1/MAP1 name relocations. Start = (SCREEN1+2 & 3) + SCREEN1+0 + SCREEN1+6 + 0x608, pel pan from MAP1 (it does pan; the name only means \"no flag tables\"), SetCRTCStartAndPan; ScreenYTable is not rebuilt."
+        },
+        {
+          "offset": "0x4622",
+          "name": "SetCRTCStartAndPan",
+          "kind": "entry",
+          "comment": "SetCRTCStartAndPan: set the CRTC start address and horizontal pel panning.\nIn: BX = start address, CL = pel pan, DS = shared | Out: - | Destroys: AX, DX\nDetails: With interrupts off: CRTC 0x0C/0x0D := BH/BL, wait for Input Status 1 bit 0, then Attribute register 0x33 (0x13 | 0x20) := CL (0x4624..0x4646)."
+        },
+        {
+          "offset": "0x464A",
+          "name": "DrawBottomStrip",
+          "kind": "entry",
+          "comment": "DrawBottomStrip: draw the tile row that scrolled in at the bottom and shift the dirty maps up.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: DrawTileRowToBack for map row (MAP+2+0xC0)>>3 into background row 24, CopyBottomRowToDrawPage, then DirtyMapA/B scrolled up one 0x30-byte row (0x258 words each) and the last row cleared (0x46A4..0x46CA). No self-modifying code (corrects the earlier reading): all writes go to the shared-chunk DirtyMapA/DirtyMapB, which only coincide numerically with DrawPointList's code offsets."
+        },
+        {
+          "offset": "0x46CD",
+          "name": "DrawTileRowToBack",
+          "kind": "entry",
+          "comment": "DrawTileRowToBack: draw 24 map tiles along a row into the background buffer.\nIn: SS:SI -> map row pointer, SS:BX -> column offsets, DI = background-buffer address (ES = A000h is set here), DX = map segment, BP -> MAP | Out: - | Destroys: AX, BX, CX, DX, SI, ES\nDetails: GC write mode 0; for 24 columns: tile = low 10 bits of the map entry, segment MAP+0xE + tile*8, BlitTile16x8 (0x46F1..0x4715)."
+        },
+        {
+          "offset": "0x4719",
+          "name": "BlitTile16x8",
+          "kind": "entry",
+          "comment": "BlitTile16x8: opaque 4-plane copy of one 16x8 tile, then step right.\nIn: DS:0 -> planar tile, ES:DI -> VRAM, DX = 0x3C4 | Out: DI += 4 (next tile to the right) | Destroys: AX, SI\nDetails: Per plane 8 rows x 4 bytes (movsw x2, stride 0x60), Map Mask 0x102..0x802; ends with `sub di,2FCh` (0x47D5)."
+        },
+        {
+          "offset": "0x47DA",
+          "name": "DrawTopStrip",
+          "kind": "entry",
+          "comment": "DrawTopStrip: draw the tile row that scrolled in at the top and shift the dirty maps down.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: DrawTileRowToBack for map row MAP+2>>3 into background row 0, CopyTopRowToDrawPage, then DirtyMapA/B moved down one row (std, 0x240 words) and row 0 cleared (0x482B..0x4857). No self-modifying code (see DrawBottomStrip)."
+        },
+        {
+          "offset": "0x485A",
+          "name": "DrawLeftStrip",
+          "kind": "entry",
+          "comment": "DrawLeftStrip: draw the tile column that scrolled in on the left and shift the dirty maps right.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: DrawTileColumnToBack (CX = 0) for map column (MAP+0+0x10)>>4, CopyLeftEdgeToDrawPage, then DirtyMapA/B shifted right one byte (std, 0x4DF bytes) and column 0 of all 26 rows cleared (0x48A3..0x48D8). No self-modifying code (see DrawBottomStrip)."
+        },
+        {
+          "offset": "0x48DB",
+          "name": "DrawTileColumnToBack",
+          "kind": "entry",
+          "comment": "DrawTileColumnToBack: draw 26 map tiles down a column into the background buffer.\nIn: SS:SI -> map row pointers, BX = column offset, SS:DI -> background row pointers, CX = byte column, DX = map segment, BP -> MAP | Out: - | Destroys: AX, CX, DX, ES\nDetails: For 26 rows: destination = row pointer + (SCREEN+2&~3) + CX, tile from the map entry, BlitTile16x8Column (0x4903..0x4931)."
+        },
+        {
+          "offset": "0x4935",
+          "name": "BlitTile16x8Column",
+          "kind": "entry",
+          "comment": "BlitTile16x8Column: opaque 4-plane copy of one 16x8 tile (column variant).\nIn: DS:0 -> planar tile, ES:DI -> VRAM | Out: - | Destroys: AX, DX, SI, DI\nDetails: Same copy as BlitTile16x8 but sets DX = 0x3C4 itself and does not rewind DI; the caller reloads DI per tile."
+        },
+        {
+          "offset": "0x49F5",
+          "name": "DrawRightStrip",
+          "kind": "entry",
+          "comment": "DrawRightStrip: draw the tile column that scrolled in on the right and shift the dirty maps left.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: DrawTileColumnToBack (CX = 0x5C) for map column (MAP+0+0x10+0x170)>>4, CopyRightEdgeToDrawPage, then DirtyMapA/B shifted left one byte (0x4DF bytes) and column 0x2F of all 26 rows cleared (0x4A3B..0x4A6E). No self-modifying code (see DrawBottomStrip)."
+        },
+        {
+          "offset": "0x4A72",
+          "name": "AnimReadByte",
+          "kind": "entry",
+          "comment": "AnimReadByte: next byte of ARK.ANM through a 0x2000-byte buffer.\nIn: DS = shared | Out: AL = byte | Destroys: AH (when refilling)\nDetails: When the read position AnimBufferPtrs+0 reaches the end (+4), ReadBytes refills 0x2000 bytes at the buffer start (+2) (0x4A77..0x4A93)."
+        },
+        {
+          "offset": "0x4AAA",
+          "name": "AnimReadWord",
+          "kind": "entry",
+          "comment": "AnimReadWord: next little-endian word of ARK.ANM.\nIn: DS = shared | Out: AX = word | Destroys: BX\nDetails: Two AnimReadByte calls (0x4AB0, 0x4AB4)."
+        },
+        {
+          "offset": "0x4AC3",
+          "name": "AnimWaitFrame",
+          "kind": "entry",
+          "comment": "AnimWaitFrame: request a page flip and pace to one frame per 4 vblanks.\nIn: DS = shared | Out: - | Destroys: -\nDetails: SwapFlag = 0xFF and wait until the vblank side clears it, then wait until AnimFrameCount >= 4 and reset it (0x4AC3..0x4AD8)."
+        },
+        {
+          "offset": "0x4ADF",
+          "name": "DoTheAnimVBlankISR",
+          "kind": "entry",
+          "comment": "DoTheAnimVBlankISR: vblank callback while ARK.ANM plays.\nIn: DS = shared | Out: - | Destroys: AX, BX, DX\nDetails: SwapBuffers (import), CRTC start address := SCREEN+6, AnimFrameCount++ (0x4ADF..0x4AF6). Installed with SetVBInterrupt by DO_THE_ANIM."
+        },
+        {
+          "offset": "0x4AFB",
+          "name": "DO_THE_ANIM",
+          "kind": "entry",
+          "comment": "DO_THE_ANIM: play ARK.ANM (palette, key frame, 99 delta frames).\nIn: [SP+4] = far pointer to a buffer of >= 0x2000 bytes (retf 4), DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: Buffer -> AnimBufferPtrs; DoTheAnimVBlankISR installed; AnimSetMode; pages SCREEN+8 = 0, SCREEN+6 = 0x3E80. OpenFile(\"ark.anm\"), 0x300 bytes into LevelPalette (6-bit DAC values), AnimDecodeKeyPlane for planes 0..3 (Map Mask 0x102..0x802), AnimWaitFrame, FadePalette until fFade bit 3 clears; then 0x63 = 99 delta frames, each AnimDecodeDeltaPlane per plane with GC index 4 (Read Map Select) = plane and the Map Mask on the same plane, followed by AnimWaitFrame; CloseFile, wait 0x46 vblanks. GC index 4 is Read Map Select, not a raster op (corrects the old reading). Only caller: L2.RKO 0x0BFC. Format: docs/lemmings_2_anm_format_notes.md."
+        },
+        {
+          "offset": "0x4C27",
+          "name": "AnimDecodeKeyPlane",
+          "kind": "entry",
+          "comment": "AnimDecodeKeyPlane: decode one 16000-byte plane of the ARK.ANM key frame.\nIn: ES:DI -> VRAM plane (Map Mask set), DS = shared | Out: - | Destroys: AX, CX, DX, DI\nDetails: Opcodes: 00 n v = n bytes of v; 01..7F = that many literals; 80 + word w: w < 0x8000 = w zero bytes, 0x8000|n (n < 0x4000) = n literals, 0xC000|n = run of the next byte; 81..FF = (op-0x80) zero bytes. Stops when 0x3E80 bytes are done (0x4C94)."
+        },
+        {
+          "offset": "0x4C99",
+          "name": "AnimDecodeDeltaPlane",
+          "kind": "entry",
+          "comment": "AnimDecodeDeltaPlane: decode one plane of an ARK.ANM delta frame against the previous page.\nIn: ES:DI -> draw page plane, DS = shared, GC Read Map Select = the plane | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: Same opcodes as AnimDecodeKeyPlane, but the \"zero\" cases copy the bytes from the previously shown page (SI from SCREEN+6, `rep movsb` from ES, 0x4CDA..0x4CE2, 0x4D14..0x4D1C) instead of clearing; SI advances with DI for every opcode. Stops when the 0x3E80 count is reached or overshot (0x4D20..0x4D22)."
+        }
+      ],
+      "data": [
+        {
+          "offset": "0xE94",
+          "type": "words",
+          "count": 16,
+          "name": "PlaneSlotStrideTable",
+          "comment": "Read as `add bp, cs:[bx]` .. `cs:[bx+6]` with bx = 0xE94 + (x&3)*8 at 0xE2D (PutBOBInBack) and 0x15EC (TakeBOBFromBack): 4 rows x 4 signed words, the local-slot stride that rotates which of 4 per-plane stack slots receives each plane pointer depending on the sprite's x mod 4."
+        },
+        {
+          "offset": "0xEB4",
+          "type": "words",
+          "count": 16,
+          "name": "PlaneSlotDestAdjustTable",
+          "comment": "Read as `add di, cs:[bx+20h]` .. `cs:[bx+26h]` (same bx = 0xE94+(x&3)*8) at 0xE38/0x15F7: 4 rows x 4 words of 0/1/-1 destination-byte adjustments that accompany PlaneSlotStrideTable's plane rotation."
+        },
+        {
+          "offset": "0x17A1",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte between the routine ending at 0x17A0 (ret) and the export DrawCursor at 0x17A2 - even-offset alignment."
+        },
+        {
+          "offset": "0x1873",
+          "type": "words",
+          "length": 32,
+          "name": "CursorPlaneRotationTable_Unused",
+          "comment": "Unreferenced (no relocation, no cs:/ds: operand anywhere in VGA.RKO addresses 0x1873..0x1892), between DrawCursor's retf (0x1872) and CursorRestoreUnder (0x1893). Read as 16 signed words it is 4 rows x 4 deltas in units of 0x40 = one cursor plane (16 rows x 4 bytes): (0,+40,+40,+40), (+40,+40,+40,-C0), (+80,+40,-C0,+40), (+C0,-C0,+40,+40) - the plane-start rotation for x&3 = 0..3 in the same shape as PlaneSlotStrideTable. Best hypothesis: a cursor plane-rotation table left over from an earlier DrawCursor, which now rotates the Map Mask instead (CursorDrawShape, 0x19BD)."
+        },
+        {
+          "offset": "0x195C",
+          "type": "words",
+          "count": 4,
+          "name": "CursorPlaneMapMaskTable",
+          "comment": "`mov di, cs:[bx+195Ch]` at 0x1828 (DrawCursor), bx = 2*(0..3) after `cmp bx,3 / and bx,3`. Values 0x102/0x202/0x402/0x802 = Sequencer index 2 (Map Mask) with one plane bit each."
+        },
+        {
+          "offset": "0x1C16",
+          "type": "string",
+          "length": 16,
+          "name": "HexDigits",
+          "comment": "\"0123456789abcdef\" - `mov bx,1C16h` at 0x1BF5 then `and al,0Fh / xlat cs:[bx]` at 0x1C0E (DrawDebug's hex-word formatter)."
+        },
+        {
+          "offset": "0x1D47",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte between DebugConsolePutChar's scroll helper (ret at 0x1D46) and the export DrawLemmings at 0x1D48 - even alignment."
+        },
+        {
+          "offset": "0x2074",
+          "type": "calltable",
+          "count": 16,
+          "name": "CompiledFigureFrameTable",
+          "comment": "`mov al,[si+14h]; cbw; add ax,ax; mov bx,ax; mov ax, cs:[bx+2074h]; ... call ax` at 0x2053..0x2071 (DrawHandler_CompiledFigure). No explicit bound; 16 entries end exactly at the first target 0x2094, all 16 values ascending routine starts. Frame = x phase (0..7) | direction bit 8 (PROCESS.RKO 0x7E26..0x7E35)."
+        },
+        {
+          "offset": "0x2D36",
+          "type": "words",
+          "count": 16,
+          "name": "SpriteClipSlotStrideTable",
+          "comment": "DrawSpriteShapeBody, left-clipped path: bx = (left clip & 3)*8 where the left clip is BH from ClipSpriteToView (`mov bh,al` at 0x2DEE, `and bh,3` 0x2A88); rows 1..3 only (`jne` 0x2A95), `add bx,2D36h` 0x2AA6 then `add bp, cs:[bx]`..`cs:[bx+6]`: which local slot receives each of the 4 sprite plane pointers. 4 rows x 4 words. (Clip plane rotation, not sprite orientation as first read.)"
+        },
+        {
+          "offset": "0x2D56",
+          "type": "words",
+          "count": 16,
+          "name": "SpriteClipWidthAdjustTable",
+          "comment": "`add bx,2D56h` at 0x2AD9 (same clip row), `add cx, cs:[bx]`..`cs:[bx+6]`: per-plane 0/+1/-1 adjustment of the visible bytes per row when left-clipped. 4 rows x 4 words."
+        },
+        {
+          "offset": "0x2D76",
+          "type": "words",
+          "count": 16,
+          "name": "SpriteXPhaseWidthAdjustTable",
+          "comment": "`add bx,2D76h` at 0x2B2A with bx = (x&3)*8: per-x-phase width adjust per plane on the non-orientation path. 4 rows x 4 words."
+        },
+        {
+          "offset": "0x2D96",
+          "type": "words",
+          "count": 16,
+          "name": "SpriteClipSkipAdjustTable",
+          "comment": "`add bx,2D96h` at 0x2AFD (same clip row), `add ax, cs:[bx]`..`cs:[bx+6]` with ax = left clip >> 2: per-plane pixels to skip at each row start. 4 rows x 4 words."
+        },
+        {
+          "offset": "0x2DB6",
+          "type": "words",
+          "count": 16,
+          "name": "SpritePlaneMapMaskRotation",
+          "comment": "`add bx,2DB6h` at 0x2BCA with bx = (x&3)*4, then 4 (mapmask, di-delta) word pairs read from cs:[bx]..cs:[bx+0Eh]. Rotating list 0x102/0x202/0x402/0x802 (Sequencer Map Mask), repeated with di+1 for the wrap. Max index 3 reads up to 0x2DD1; the final pair (0x2DD2) completes the repeated list."
+        },
+        {
+          "offset": "0x3593",
+          "type": "bytes",
+          "length": 60,
+          "name": "DefaultHighPaletteRGB",
+          "comment": "SetMode copies it: `mov si,3593h; mov ax,cs; mov ds,ax; mov di,3397h (shared); mov cx,3Ch; rep movsb` at 0x356C. 20 RGB triples (all <= 0x3F, VGA DAC 6-bit) written to shared 0x3397 = LevelPalette(0x3217)+0x180, i.e. colours 128..147."
+        },
+        {
+          "offset": "0x388A",
+          "type": "words",
+          "count": 16,
+          "name": "FillPixelPlaneTable",
+          "comment": "`and bx,7; add bx,bx; add bx,bx; add bx,388Ah; mov ax,cs:[bx]; add di,cs:[bx+2]` at 0x3840..0x384E (DrawFillPixels): 8 (Map-Mask word, dest-byte adjust) pairs for x&7 - 0x102/0x202/0x402/0x802 with adjust 0, then again with adjust 1."
+        },
+        {
+          "offset": "0x3A6D",
+          "type": "calltable",
+          "count": 16,
+          "name": "PointListStepTable",
+          "comment": "DrawPointList chain-code step handlers: `mov ax, cs:[bx+3A6Dh]; call ax` at 0x39DD/0x39E3 and 0x3A46/0x3A4C, bx = (direction nibble)*2 + [bp+0Ah] where [bp+0Ah] is 0 or 0x10 (mirrored, set at 0x38CD). 8 directions x 2 mirror variants = 16 entries; the following 4 words at 0x3A8D are a separate table read by `cs:[di+3A8Dh]`."
+        },
+        {
+          "offset": "0x3A8D",
+          "type": "words",
+          "count": 4,
+          "name": "PointListPlaneMapMask",
+          "comment": "`and di,3; add di,di; mov ax, cs:[di+3A8Dh]` at 0x392E..0x3935 (DrawPointList): Sequencer Map-Mask 0x102/0x202/0x402/0x802 for x&3. Code resumes at 0x3A95 (first PointListStepTable target)."
+        },
+        {
+          "offset": "0x3BE7",
+          "type": "words",
+          "count": 4,
+          "name": "ExpPointPlaneMapMask",
+          "comment": "`and bx,3; add bx,bx; mov ax, cs:[bx+3BE7h]; out 3C4h,ax` at 0x3BA0..0x3BAF (DrawExpPoints): Map-Mask 0x102/0x202/0x402/0x802 for x&3."
+        },
+        {
+          "offset": "0x3BEF",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte before the export DrawPanel at 0x3BF0 - even alignment."
+        },
+        {
+          "offset": "0x3C7E",
+          "type": "words",
+          "count": 12,
+          "name": "PanelFieldBitTable",
+          "comment": "`mov bx,[PANEL+6]` / `mov bx,[PANEL+4]`; `add bx,bx; mov ax, cs:[bx+3C7Eh]; or [PANEL+0Ch],ax` at 0x3C44..0x3C5E (DrawPanel): converts a panel slot index to its bit in the 12-bit changed-field mask DrawTextDispatchChangedFields walks. Values 1..0x80 for slots 0-7 then four 0 words (slots 8-11, the text fields, never set this way); 12 entries fill exactly up to code at 0x3C96."
+        },
+        {
+          "offset": "0x3D0E",
+          "type": "words",
+          "count": 6,
+          "name": "PanelExtraIconTable",
+          "comment": "`mov si,3D0Eh; mov cx,3` loop at 0x3CD9..0x3CFD: 3 records of (VRAM dest word `mov di,cs:[si]`, GALData sprite index `mov si,cs:[si+2]`), stride 4 - (0x7E,8),(0x88,9),(0x94,0Ah). Ends at the export DrawSelected (0x3D1A)."
+        },
+        {
+          "offset": "0x3DFF",
+          "type": "words",
+          "count": 48,
+          "name": "PanelIconRectTable",
+          "comment": "12 records x 8 bytes indexed by slot*8: `cs:[bx+3DFFh]` (VRAM dest), `cs:[bx+3E01h]` (source offset), `cs:[bx+3E03h]` (size: rows<<8 | bytes), `cs:[bx+3E05h]` (dest adjust) at 0x3D3E/0x3D6C..0x3D76/0x3DCF/0x3DF5 (DrawSelected and helpers). 8 skill slots (dest 0x360..0x398) + 4 others; ends exactly at the DrawText export 0x3E5F."
+        },
+        {
+          "offset": "0x3F40",
+          "type": "records",
+          "count": 12,
+          "name": "DrawTextFieldTable",
+          "comment": "DrawTextDispatchChangedFields's 12-entry table: `mov si,3F40h; mov cx,0Ch` then `mov bx,cs:[si+2]; mov si,cs:[si]; call bx; add si,4` at 0x3EB2..0x3ED4 and 0x3EDF..0x3EF8. record = DT_* text record, set by name relocations (DT_icon1..8, DTmain_txt, DTin_txt, DTout_txt, DTtime_txt at 0x3F40, 0x3F44, ... 0x3F6C - the stored words are 0); handler = 0x3EFB (DrawPanelField_ViaDTGetValIconText) for records 0-7, 0x3F21 (DrawPanelField_ViaTextRkoPrintText) for 8-11.",
+          "struct": "DrawTextFieldEntry"
+        },
+        {
+          "offset": "0x40FD",
+          "type": "words",
+          "count": 14,
+          "name": "DrawCharPlaneTable",
+          "comment": "`and bp,3; shl bp,2; lea bp,[bp+40FDh]` then 4x `mov ax,cs:[bp+0]; out 3C4h,ax; add di,cs:[bp+2]; add bp,4` at 0x4078..0x40D5 (DrawChar): (Map-Mask, dest adjust) pairs rotated by x&3; max start 0x4109 + 16 bytes reads to 0x4118. List 0x102/0x202/0x402/0x802 (adjust 0) then 0x102 (adjust 1)/0x202/0x402 - exactly 28 bytes up to DrawMChar at 0x4119."
+        },
+        {
+          "offset": "0x451B",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte before the export SetScroll at 0x451C - even alignment."
+        },
+        {
+          "offset": "0x45E2",
+          "type": "bytes",
+          "length": 4,
+          "name": "ScrollPelPanTableA",
+          "comment": "SetScroll: `add bp,45E2h` (scroll flag 0x80 set) at 0x45B0, then `mov cl,cs:[bp]` = horizontal pel-pan value, bp = speed index 0..3 (clamped by `cmp ax,4 / mov ax,3` at 0x451C)."
+        },
+        {
+          "offset": "0x45E6",
+          "type": "bytes",
+          "length": 4,
+          "name": "ScrollStartAdjustTableA",
+          "comment": "SetScroll: read as `add bp,4; mov al,cs:[bp]; cbw` (0x45B8..0x45C7) after ScrollPelPanTableA - signed CRTC start-address adjust, stored to shared 0x43C4."
+        },
+        {
+          "offset": "0x45EA",
+          "type": "bytes",
+          "length": 4,
+          "name": "ScrollPelPanTableB",
+          "comment": "SetScroll: `add bp,45EAh` (flag 0x80 clear, 0x48 set) at 0x45AA, then `mov cl,cs:[bp]` pel-pan value."
+        },
+        {
+          "offset": "0x45EE",
+          "type": "bytes",
+          "length": 4,
+          "name": "ScrollStartAdjustTableB",
+          "comment": "SetScroll: the `add bp,4` companion of ScrollPelPanTableB - signed start-address adjust (0xFE,0xFE,0xFF,0xFF)."
+        },
+        {
+          "offset": "0x45F2",
+          "type": "words",
+          "count": 4,
+          "name": "ScrollRowAdjustUp",
+          "comment": "SetScroll: `add bp,bp; add bp,45F2h` (flag 0x20 clear) at 0x4584..0x458B, `mov bp,cs:[bp]`: -0x300/-0x240/-0x180/-0xC0 = -(8/6/4/2 rows of 0x60 bytes) for speed 0..3."
+        },
+        {
+          "offset": "0x45FA",
+          "type": "words",
+          "count": 4,
+          "name": "ScrollRowAdjustDown",
+          "comment": "SetScroll: `add bp,45FAh` (flag 0x20 set) at 0x4591: +0x300/+0x240/+0x180/+0xC0."
+        },
+        {
+          "offset": "0x4649",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte before the export DrawBottomStrip at 0x464A - even alignment."
+        },
+        {
+          "offset": "0x4A71",
+          "type": "padding",
+          "length": 1,
+          "comment": "Zero byte between DrawRightStrip's retf (0x4A70) and the next routine at 0x4A72 - even alignment."
+        }
+      ],
+      "suppress": [
+        "0x3E60"
+      ],
+      "structRefs": [
+        {
+          "from": "0x0",
+          "to": "0x3C",
+          "reg": "di",
+          "struct": "ObjectPiece",
+          "note": "AnimateBlockObject: DI -> ObjList sub-entry (L2 AnimateObject 0x412E)"
+        },
+        {
+          "from": "0x3D",
+          "to": "0x78",
+          "reg": "di",
+          "struct": "ObjectPiece",
+          "note": "AnimateBlockObjectDn"
+        },
+        {
+          "from": "0xFA",
+          "to": "0x10A",
+          "reg": "si",
+          "struct": "MapCell",
+          "note": "DrawPlaneMask: SI walks the map row"
+        },
+        {
+          "from": "0x225",
+          "to": "0x29C",
+          "reg": "bp",
+          "struct": "MapVars",
+          "note": "DrawTheBack: mov bp,MAP at 0x225"
+        },
+        {
+          "from": "0x33D",
+          "to": "0x33D",
+          "reg": "bx",
+          "struct": "MapCell",
+          "note": "DrawSmallLevel: BX -> first of a pair of map cells ([bx+6] = second cell, left numeric)"
+        },
+        {
+          "from": "0x398",
+          "to": "0x533",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "DrawBlock"
+        },
+        {
+          "from": "0x534",
+          "to": "0x7FF",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "DrawBackBlock"
+        },
+        {
+          "from": "0x567",
+          "to": "0x58B",
+          "reg": "bx",
+          "struct": "MapCell",
+          "note": "DrawBackBlock map write (es:[bx+2], layer 2 at bx+1ECCh)"
+        },
+        {
+          "from": "0x938",
+          "to": "0x9BE",
+          "reg": "si",
+          "struct": "ObjectPiece",
+          "note": "DrawABackBlock: SI -> object piece until mov si,0Ah"
+        },
+        {
+          "from": "0x94D",
+          "to": "0x9F7",
+          "reg": "bx",
+          "struct": "BlockDef",
+          "note": "DrawABackBlock: ES:BX -> block definition"
+        },
+        {
+          "from": "0x9A9",
+          "to": "0x9A9",
+          "reg": "bp",
+          "struct": "BlockDef",
+          "note": "DrawABackBlock: BP = definition + frame*2, so [bp+6] = frames[frame]"
+        },
+        {
+          "from": "0x9BF",
+          "to": "0x9F6",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "DrawABackBlock: SI = BackBlockScratchObj"
+        },
+        {
+          "from": "0x9F8",
+          "to": "0xA03",
+          "reg": "si",
+          "struct": "ObjectPiece",
+          "note": "NextBlockFrame"
+        },
+        {
+          "from": "0xA09",
+          "to": "0xB44",
+          "reg": "bp",
+          "struct": "PutPixelFrame",
+          "note": "PutPixelInBack frame"
+        },
+        {
+          "from": "0xA61",
+          "to": "0xA90",
+          "reg": "di",
+          "struct": "MapCell",
+          "note": "PutPixelInBack: ES:DI -> map cell"
+        },
+        {
+          "from": "0xAFA",
+          "to": "0xB11",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "PutPixelInBack: SI = BackBlockScratchObj"
+        },
+        {
+          "from": "0xC04",
+          "to": "0xC0C",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "PutBOBInBack: SI -> frame record"
+        },
+        {
+          "from": "0xC15",
+          "to": "0xC1D",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "BurnSpriteIntoBack"
+        },
+        {
+          "from": "0xC78",
+          "to": "0xE02",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "BurnSpriteIntoBack frame"
+        },
+        {
+          "from": "0xD61",
+          "to": "0xDA3",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "BurnSpriteIntoBack pass 4: SI = BackBlockScratchObj"
+        },
+        {
+          "from": "0xD73",
+          "to": "0xD9B",
+          "reg": "bx",
+          "struct": "BackCellRec",
+          "note": "BurnSpriteIntoBack pass 4: BX walks BOBBackCellList"
+        },
+        {
+          "from": "0xDCC",
+          "to": "0xDFC",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "BurnSpriteIntoBack pass 5"
+        },
+        {
+          "from": "0xE03",
+          "to": "0xE33",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DecodeSpritePlanesIntoScratch (before BP is rotated over the dest slots)"
+        },
+        {
+          "from": "0xE67",
+          "to": "0xE93",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DecodeSpritePlanesIntoScratch (after pop bp)"
+        },
+        {
+          "from": "0xE67",
+          "to": "0xE93",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "DecodeSpritePlanesIntoScratch"
+        },
+        {
+          "from": "0xF14",
+          "to": "0xF14",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DecodeL2SSPlaneCopy newline"
+        },
+        {
+          "from": "0xFFE",
+          "to": "0x1057",
+          "reg": "si",
+          "struct": "MapCell",
+          "note": "BurnGatherCell: DS:SI -> map cell"
+        },
+        {
+          "from": "0x105A",
+          "to": "0x1089",
+          "reg": "bx",
+          "struct": "BackCellRec",
+          "note": "BurnGatherCell: ES:BX -> cell record"
+        },
+        {
+          "from": "0x10A2",
+          "to": "0x10AA",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "BurnGatherCell"
+        },
+        {
+          "from": "0x1161",
+          "to": "0x1164",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "TakeBOBFromBack: SI -> frame record"
+        },
+        {
+          "from": "0x116E",
+          "to": "0x1176",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "DigSpriteFromBack"
+        },
+        {
+          "from": "0x11D1",
+          "to": "0x13EA",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DigSpriteFromBack frame"
+        },
+        {
+          "from": "0x1259",
+          "to": "0x12B0",
+          "reg": "bx",
+          "struct": "BackCellRec",
+          "note": "DigSpriteFromBack pass 3"
+        },
+        {
+          "from": "0x12C3",
+          "to": "0x1320",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "DigSpriteFromBack pass 4"
+        },
+        {
+          "from": "0x139A",
+          "to": "0x13E2",
+          "reg": "si",
+          "struct": "BlockDrawRec",
+          "note": "DigSpriteFromBack pass 6: SI = BackBlockScratchObj"
+        },
+        {
+          "from": "0x13B2",
+          "to": "0x13DB",
+          "reg": "bx",
+          "struct": "BackCellRec",
+          "note": "DigSpriteFromBack pass 6"
+        },
+        {
+          "from": "0x13EB",
+          "to": "0x1428",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "CopyScratchCellToTile"
+        },
+        {
+          "from": "0x1429",
+          "to": "0x1520",
+          "reg": "si",
+          "struct": "MapCell",
+          "note": "DigGatherCell: DS:SI -> map cell ([si+1ECEh] = layer-2 tile, left numeric)"
+        },
+        {
+          "from": "0x1429",
+          "to": "0x1520",
+          "reg": "bx",
+          "struct": "BackCellRec",
+          "note": "DigGatherCell: ES:BX -> 6-byte record ([bx+6] at 0x14DF is the next record: the documented slip)"
+        },
+        {
+          "from": "0x1521",
+          "to": "0x15C1",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DigGatherCell"
+        },
+        {
+          "from": "0x1567",
+          "to": "0x1567",
+          "reg": "si",
+          "struct": "MapCell",
+          "note": "DigGatherCell steel path"
+        },
+        {
+          "from": "0x15C2",
+          "to": "0x15F2",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "EraseSpritePlanesInScratch (before BP is rotated)"
+        },
+        {
+          "from": "0x1626",
+          "to": "0x1652",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "EraseSpritePlanesInScratch (after pop bp)"
+        },
+        {
+          "from": "0x1626",
+          "to": "0x1652",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "EraseSpritePlanesInScratch"
+        },
+        {
+          "from": "0x169F",
+          "to": "0x169F",
+          "reg": "bp",
+          "struct": "BackSpriteFrame",
+          "note": "DecodeL2SSPlaneErase newline"
+        },
+        {
+          "from": "0x1D48",
+          "to": "0x1D68",
+          "reg": "si",
+          "struct": "Lemming",
+          "note": "DrawLemmings walks Lemmings"
+        },
+        {
+          "from": "0x1D69",
+          "to": "0x1D97",
+          "reg": "si",
+          "struct": "BOBEntry",
+          "note": "DrawBOBs walks BOBList"
+        },
+        {
+          "from": "0x1D9D",
+          "to": "0x1DA6",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "DrawBOBs: DS:SI -> frame record"
+        },
+        {
+          "from": "0x1DB5",
+          "to": "0x1E05",
+          "reg": "di",
+          "struct": "ObjectPiece",
+          "note": "AnimateSpriteObject"
+        },
+        {
+          "from": "0x1E06",
+          "to": "0x1E56",
+          "reg": "di",
+          "struct": "ObjectPiece",
+          "note": "AnimateSpriteObjectDn"
+        },
+        {
+          "from": "0x1EEE",
+          "to": "0x1EF2",
+          "reg": "si",
+          "struct": "Lemming",
+          "note": "CallLemmingDrawHandler"
+        },
+        {
+          "from": "0x1EF3",
+          "to": "0x1F2C",
+          "reg": "si",
+          "struct": "Lemming",
+          "note": "DrawHandler_SpriteShape"
+        },
+        {
+          "from": "0x1F31",
+          "to": "0x1F3A",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "DrawHandler_SpriteShape: frame record"
+        },
+        {
+          "from": "0x1F49",
+          "to": "0x1F52",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "DrawHandler_SpriteShape silhouette path: frame record"
+        },
+        {
+          "from": "0x1F5C",
+          "to": "0x2073",
+          "reg": "si",
+          "struct": "Lemming",
+          "note": "DrawHandler_CompiledFigure"
+        },
+        {
+          "from": "0x2A65",
+          "to": "0x2A85",
+          "reg": "si",
+          "struct": "SpriteShapeHeader",
+          "note": "DrawSpriteShapeBody"
+        },
+        {
+          "from": "0x2A7A",
+          "to": "0x2AA9",
+          "reg": "bp",
+          "struct": "SpriteDrawFrame",
+          "note": "DrawSpriteShapeBody (BP rotated over the stream slots 0x2AAA..0x2AC6)"
+        },
+        {
+          "from": "0x2AC7",
+          "to": "0x2CED",
+          "reg": "bp",
+          "struct": "SpriteDrawFrame",
+          "note": "DrawSpriteShapeBody (BP reused as a temp from 0x2CEE)"
+        },
+        {
+          "from": "0x3421",
+          "to": "0x3432",
+          "reg": "si",
+          "struct": "Lemming",
+          "note": "InitVGA stamps every Lemmings record"
+        },
+        {
+          "from": "0x3478",
+          "to": "0x34AD",
+          "reg": "si",
+          "struct": "PalRGB",
+          "note": "SetLevelColours mono path walks LevelPalette"
+        },
+        {
+          "from": "0x38AE",
+          "to": "0x3A6C",
+          "reg": "bp",
+          "struct": "PointListFrame",
+          "note": "DrawPointList frame"
+        },
+        {
+          "from": "0x3A95",
+          "to": "0x3B31",
+          "reg": "bp",
+          "struct": "PointListFrame",
+          "note": "PointStepUp/Down/Right/Left run on DrawPointList frame"
+        },
+        {
+          "from": "0x3CF1",
+          "to": "0x3CF1",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "DrawPanel: GALData sprite table entry -> frame record"
+        },
+        {
+          "from": "0x3DCC",
+          "to": "0x3DCC",
+          "reg": "si",
+          "struct": "SpriteFrame",
+          "note": "DrawPanelSlot: GALData sprite table entry -> frame record"
+        },
+        {
+          "from": "0x3EB2",
+          "to": "0x3EC7",
+          "reg": "si",
+          "struct": "DrawTextFieldEntry",
+          "note": "DrawTextDispatchChangedFields (changed fields)"
+        },
+        {
+          "from": "0x3EDF",
+          "to": "0x3EEC",
+          "reg": "si",
+          "struct": "DrawTextFieldEntry",
+          "note": "DrawTextDispatchChangedFields (all fields)"
+        },
+        {
+          "from": "0x3EFB",
+          "to": "0x3F20",
+          "reg": "si",
+          "struct": "DrawTextRecord",
+          "note": "DrawPanelField_ViaDTGetValIconText"
+        },
+        {
+          "from": "0x46CD",
+          "to": "0x47D9",
+          "reg": "bp",
+          "struct": "MapVars",
+          "note": "DrawTileRowToBack: BP = MAP (set by the strip routines)"
+        },
+        {
+          "from": "0x48DB",
+          "to": "0x49F4",
+          "reg": "bp",
+          "struct": "MapVars",
+          "note": "DrawTileColumnToBack: BP = MAP"
+        }
+      ]
+    },
+    "shared": {
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "words",
+          "count": 1,
+          "name": "MaskSeg",
+          "comment": "Segment of the MASKS sprite data: `mov ds,[0]` paired with the MaskIndex import at 0xBE2/0xBE6 (PutBOBInBack/TakeBOBFromBack sprite-source select); written by InitVGA `mov [0],es` at 0x33F1 after GetMemPointer(MEM+0x14)."
+        },
+        {
+          "offset": "0x2",
+          "type": "words",
+          "count": 1,
+          "name": "InternSeg",
+          "comment": "Segment of the INTERN sprite data: `mov ds,[2]` paired with InternIndex at 0xBD8/0xBDC; written by InitVGA at 0x3409 after GetMemPointer(MEM+0x16)."
+        },
+        {
+          "offset": "0x4",
+          "type": "words",
+          "count": 1,
+          "name": "BlockDrawFlags",
+          "comment": "Per-call draw-mode flags for DrawBackBlock: cleared at 0x950/0xB14, bit 1 = horizontal mirror (`or [4],2` at 0x962), bit 0 = vertical mirror/animated (`or [4],1` at 0x973/0x982); tested at 0x558/0x55F."
+        },
+        {
+          "offset": "0x6",
+          "type": "words",
+          "count": 1,
+          "name": "wBlockAlloc",
+          "comment": "Export. Next free unique-block slot: `mov cx,[6]` / `inc word ptr [6]` at 0xA70/0xA7E, compared with the MaxBlockAlloc import at 0x1019."
+        },
+        {
+          "offset": "0x8",
+          "type": "words",
+          "count": 1,
+          "name": "wMaxUniqueBlock",
+          "comment": "Export. Unique-block count bound: `cmp ax,[8]` at 0xA6A/0x1012/0x143D."
+        },
+        {
+          "offset": "0xA",
+          "type": "words",
+          "count": 3,
+          "name": "BackBlockScratchObj",
+          "comment": "3-word level-object record (x, y, tile word) built on the fly and passed to DrawBackBlock in SI: `mov si,0Ah; mov [si],ax; mov [si+2],cx` (0x9BF), `mov [si+4],ax` (0xB11, 0xD8A). DrawBackBlock reads [si], [si+2], [si+4]."
+        },
+        {
+          "offset": "0x10",
+          "type": "bytes",
+          "length": 3072,
+          "name": "BOBBackPlaneBuffers",
+          "comment": "Scratch for PutBOBInBack/TakeBOBFromBack: `mov di,10h` then four plane-buffer bases at 0x10, +n, +2n, +3n (n = cells*rows, 0xC68..0xC74); `mov si,10h` at 0xCFA. Extent bounded by the next separately addressed object, BOBBackCellList at 0xC10."
+        },
+        {
+          "offset": "0xC10",
+          "type": "bytes",
+          "length": 144,
+          "name": "BOBBackCellList",
+          "comment": "4-byte (flag word, value word) per-cell list: `mov bx,0C10h` at 0xCC4/0xCF7/0xD73, `cmp word ptr [bx],0; mov ax,[bx+2]; add bx,4` (0xD82..0xD95). Extent bounded by BlockDataSeg at 0xCA0 (36 entries)."
+        },
+        {
+          "offset": "0xCA0",
+          "type": "words",
+          "count": 1,
+          "name": "BlockDataSeg",
+          "comment": "Export. Segment of the block-definition data: `mov es,[0CA0h]` at 0x12/0x54/0x949; InitVGA stores SS into it at 0x33BB."
+        },
+        {
+          "offset": "0xCA2",
+          "type": "words",
+          "count": 18,
+          "name": "BackBlockList",
+          "comment": "Export (offset 0xCA2). Not imported by any module and not used inside VGA.RKO: the only reference is InitVGA's `mov si,0CA2h` (0x33C2), whose SI is reloaded (0x3421) before any use. Initialised words: 0,0,0,0, 1,0x20,0xC0,0x200, 0,0, 2,0x60,0x40,0, 2,0x80,0xC0,0x100. Hypothesis only: three 4-word groups (n, a, b, c) = (1,0x20,0xC0,0x200), (2,0x60,0x40,0), (2,0x80,0xC0,0x100) after 4 zero words, perhaps a leftover list of block-definition-like records; the layout is not established by any code. Extent: up to the CURSOR export at 0xCC6."
+        },
+        {
+          "offset": "0xCC6",
+          "type": "records",
+          "count": 1,
+          "name": "CURSOR",
+          "comment": "Export: mouse cursor, one CursorVars (11 words). L2.RKO writes x/y (GetCoords) and mapX/mapY; PROCESS.RKO reads mapX/mapY (+4/+6); VGA.RKO DrawCursor uses x/y/shape/plane0..3/saveRowPtr; DrawDebug shows mapX/mapY (0x1B28/0x1B31). Init x 0B0h, y 60h (0x333E).",
+          "struct": "CursorVars"
+        },
+        {
+          "offset": "0xCDC",
+          "type": "words",
+          "count": 16,
+          "name": "CursorSaveRowAddrs",
+          "comment": "16 VRAM row addresses of the saved-under-cursor rectangle: `mov bp,0CDCh; mov cx,10h; mov di,[bp]; ... add bp,2; loop` at 0x18AA..0x18CA."
+        },
+        {
+          "offset": "0xCFC",
+          "type": "words",
+          "count": 5,
+          "name": "CursorState",
+          "comment": "Cursor-draw scalars: [0xCFC] (0x1802/0x190A), [0xCFE] save-buffer offset (`mov si,[0CFEh]` 0x18AD, init 0x54 at 0x3338), [0xD00] visibility counter (CursorOFF sets 0xFFFE, CursorON 1, `dec` at 0x1863), [0xD02] Map-Mask word (`mov [0D02h],di` 0x182D), [0xD04] (MakeCursorFan 0x1AD2)."
+        },
+        {
+          "offset": "0xD06",
+          "type": "bytes",
+          "length": 10,
+          "name": "SavedVGARegs",
+          "comment": "VGA register save area: 9 Graphics Controller registers (index 0..8 via 0x3CE/0x3CF) + Sequencer Map Mask, `mov di,0D06h; mov cx,9; ... stosb` + one more stosb at 0x1A75..0x1A95, restored by the lodsb loop at 0x1A9F. 10 bytes, ends at ScreenYTable."
+        },
+        {
+          "offset": "0xD10",
+          "type": "words",
+          "count": 160,
+          "name": "ScreenYTable",
+          "comment": "Export. Per-scanline VRAM row-address table: SetScroll `mov di,0D10h; mov cx,0A0h; stosw; add ax,60h` at 0x45D3..0x45DF (160 rows x 0x60 bytes); read via `lea si,[bx+0D10h]` at 0x17E2."
+        },
+        {
+          "offset": "0xE50",
+          "type": "words",
+          "count": 48,
+          "name": "PanelRowTable",
+          "comment": "InitVGA `mov di,0E50h; mov cx,28h; stosw; add ax,60h` then `mov cx,8; rep stosw` (0x3370..0x3381): 40 row offsets (row*0x60) followed by 8 more words (the last value repeated). No other relocated reference inside VGA.RKO."
+        },
+        {
+          "offset": "0xEB0",
+          "type": "string",
+          "length": 61,
+          "name": "DebugHudText",
+          "comment": "DrawDebug's HUD line \"U=0000 V=0000 B=0000 Sx=0000 Sy=0000 pD=0000 Cx=0000 Cy=0000\" + NUL: the hex formatter writes the 8 four-digit fields at 0xEB2/0xEB9/0xEC0/0xEC8/0xED0/0xED8/0xEE0/0xEE8 (`mov si,..` at 0x1AF5..0x1B34), then `mov si,0EB0h` prints it (0x1B58, loop ends on the NUL)."
+        },
+        {
+          "offset": "0xEED",
+          "type": "words",
+          "count": 2,
+          "name": "DebugConsoleCursor",
+          "comment": "DebugConsolePutChar's text cursor: column [0xEED] (wraps at 0x50) and row [0xEEF] (clamped to 0x14) - 0x1C41..0x1CEF."
+        },
+        {
+          "offset": "0xEF1",
+          "type": "words",
+          "count": 1,
+          "name": "DebugFontSeg",
+          "comment": "Font segment for DrawDebug/DebugConsolePutChar: `mov [0EF1h],es` after GetMemPointer at 0x1B4E, `mov ds,[0EF1h]` at 0x1C82."
+        },
+        {
+          "offset": "0xEF3",
+          "type": "string",
+          "length": 7,
+          "comment": "\"000000\" + NUL; initialised but not referenced anywhere in VGA.RKO (no relocation points at it). Most likely a spare number-format buffer next to the debug console state."
+        },
+        {
+          "offset": "0xEFA",
+          "type": "bytes",
+          "length": 1,
+          "name": "SpriteShapeColour",
+          "comment": "Fill colour for SpriteShapePlaneDraw_Alt: `mov ss:[0EFAh],al` at 0x2A58, `mov ah,ss:[0EFAh]` at 0x3070/0x30BB."
+        },
+        {
+          "offset": "0xEFB",
+          "type": "padding",
+          "length": 1,
+          "comment": "Alignment byte so the next word (0xEFC) is even; not referenced."
+        },
+        {
+          "offset": "0xEFC",
+          "type": "words",
+          "count": 1,
+          "name": "SpriteShapePlaneDrawFn",
+          "comment": "Per-plane draw callback (code offset) for DrawSpriteShape: written 0x2E36/0x3012 at 0x2A52/0x2A5F, `call word ptr ss:[0EFCh]` at 0x2C33/0x2C52/0x2C71/0x2C90."
+        },
+        {
+          "offset": "0xEFE",
+          "type": "words",
+          "count": 1,
+          "name": "SpriteShapeSeg",
+          "comment": "Export. Segment of the sprite-shape data: `mov ds,[0EFEh]` at 0xBF0/0x1148, `mov es,[0EFEh]` at 0x1DE0; written by InitVGA at 0x33D9."
+        },
+        {
+          "offset": "0xF00",
+          "type": "pointers",
+          "count": 1,
+          "name": "BOBListPtr",
+          "comment": "AddBOB's free-slot cursor into BOBList: the shared chunk's own simple relocation (mode 1) at 0xF00 marks the initial value 0xF02 as a pointer; reset by ResetBOBLst (`mov di,0F02h; mov [0F00h],di` at 0x1EDF), read/advanced by AddBOB (0x1E57/0x1ED3)."
+        },
+        {
+          "offset": "0xF02",
+          "type": "records",
+          "name": "BOBList",
+          "comment": "The per-frame BOB draw queue, 128 x 10 bytes: ResetBOBLst zeroes 0x280 words from 0xF02 (0x1EE6); AddBOB writes x, y, frame word, then the shape's frame-table offset and segment (`stosw` x5 at 0x1EA0..0x1EAD) and stops at `cmp di,1402h` (0x1E5B); DrawBOBs walks 0x80 entries from 0xF02 reading `les di,[si+6]` and the frame byte [si+4] (0x1D69..0x1D84).",
+          "count": 128,
+          "struct": "BOBEntry"
+        },
+        {
+          "offset": "0x1402",
+          "type": "records",
+          "name": "Lemmings",
+          "comment": "Export. The lemming records: 100 x 0x42 bytes (InitVGA `mov si,1402h; mov cx,64h; ... add si,42h` 0x3421..0x3430; DrawLemmings stride 0x42 over TotalReleased, 0x1D48..0x1D66). Fields as used by VGA.RKO: +0 x (== -1: empty, 0x1D5A), +2 y, +4 dir (sign = facing left, 0x1F06; PROCESS 0x7DC8 compares it with 1, 0x7E30 takes bit 3), +6/+8 width/height of the dirty rectangle (DrawHandler_CompiledFigure 0x1FA2/0x1FBE; PROCESS 0x7E07 sets 8/10), +0xA near draw handler = a DRAW slot value (`jmp [si+0Ah]` 0x1EEE), +0x10 state (PROCESS ProcessLemmings dispatch, per docs/lemmings_2_exe_rko_analysis_plan.md - not read by VGA.RKO), +0x12 flags (bit 15 = not drawn 0x1D55; & 0x77C0 = silhouette/alternate colours 0x1F24, 0x2065), +0x14 frame byte, +0x15 frame offset added when facing left (0x1F0A), +0x16 far pointer to the sprite frame table (stamped by InitVGA from GetMemPointer(MEM+4)), +0x1A/+0x1C draw offsets (0x1F1E). +0xC/+0xE and +0x1E.. are not used by VGA.RKO.",
+          "count": 100,
+          "struct": "Lemming"
+        },
+        {
+          "offset": "0x2DCA",
+          "type": "records",
+          "count": 1,
+          "name": "BIOS",
+          "comment": "Export: video ports, one BiosPorts. InitVGA stores CRTC 3D4h at +2 (0x329F, the BIOS 0040:0063 read before it is discarded) and 3DAh at +4 (0x32A6); L2.RKO writes +2/+4 too (L2 0x36/0x3D). +0 unreferenced.",
+          "struct": "BiosPorts"
+        },
+        {
+          "offset": "0x2DD0",
+          "type": "records",
+          "count": 1,
+          "name": "MAP",
+          "comment": "Export: map geometry/scroll state, one MapVars (docs/asm/structs.vga.json has per-field evidence). Used by L2.RKO (SetMapSize/SetUpMapTable write +4..+12h, scroll clamp 0x3856) and PROCESS.RKO (+0..+1Ah). VGA.RKO: InitVGA stores mapOff/mapSeg/tileSeg (0x3399..0x33B5) and rounds scrollX down to 16 (0x32D3).",
+          "struct": "MapVars"
+        },
+        {
+          "offset": "0x2DEC",
+          "type": "records",
+          "count": 1,
+          "name": "SCREEN",
+          "comment": "Export: VRAM page/scroll state, one ScreenVars (17 words up to DRAW). InitVGA zeroes 0x42A bytes from here (0x3286) and sets the page bases, pages and constants (0x32AA..0x330E). L2.RKO SwapBuffers rotates showPage/drawPage/backPage (+6/+8/+0Ah) and tests modeFlags (+20h).",
+          "struct": "ScreenVars"
+        },
+        {
+          "offset": "0x2E0E",
+          "type": "records",
+          "count": 1,
+          "name": "DRAW",
+          "comment": "Export: draw-handler slots, one DrawSlots. InitVGA writes 0x1EF3 to +0/+2 and 0x1F5C to +4 (0x3320..0x332F); PROCESS.RKO copies DRAW+0/+4 into Lemming.drawHandler (PROCESS 0x7DE7, 0x7E1B).",
+          "struct": "DrawSlots"
+        },
+        {
+          "offset": "0x2E16",
+          "type": "bytes",
+          "length": 512,
+          "name": "TileColumnMap",
+          "comment": "Visible-column lookup indexed by x>>3: PrepareForDraw zeroes 0x200 words from 0x2E16 (covers this and TileRowMap) and stores 1..0x30 starting at ((MAP.x+0x20)>>3)-2 (0x8FB..0x91F); read `mov al,[bx+2E16h]` (0 = off-screen, else column+1) in DrawBlock/DrawBackBlock/DrawFillPixels."
+        },
+        {
+          "offset": "0x3016",
+          "type": "bytes",
+          "length": 512,
+          "name": "TileRowMap",
+          "comment": "Visible-row lookup indexed by y>>3: PrepareForDraw stores 1..0x1A from MAP.y>>3 (0x923..0x935); read `mov al,[bx+3016h]` (0 = off-screen) in DrawBlock/DrawBackBlock. 512 bytes up to fFade."
+        },
+        {
+          "offset": "0x3216",
+          "type": "bytes",
+          "length": 1,
+          "name": "fFade",
+          "comment": "Export: FadePalette state flags (bit 0 fade-up, bit 3 fade-to-LevelPalette; `mov byte ptr [3216h],8` at 0x3466, tests at 0x34BB/0x34E8)."
+        },
+        {
+          "offset": "0x3217",
+          "type": "bytes",
+          "length": 768,
+          "name": "LevelPalette",
+          "comment": "Export: the level's 256-colour RGB palette (768 bytes, 6-bit DAC values): SetLevelColours's mono path walks `mov si,3217h; mov cx,100h; ... add si,3` (0x3472..0x34AD); FadePalette compares 0x300 bytes against FadeWorkPalette (0x34EF..0x34F7). Initialised with colours 128+ (SetMode overwrites 0x3397 = colour 128 with DefaultHighPaletteRGB)."
+        },
+        {
+          "offset": "0x3517",
+          "type": "bytes",
+          "length": 768,
+          "name": "FadeWorkPalette",
+          "comment": "Working palette actually uploaded to the DAC: SetLevelColours zeroes 0x300 bytes at 0x3433 and uploads via SetVGACols (`mov si,3517h; mov cx,0` 0x34AF); FadePalette ramps its 0x300 bytes by +-4 per call (0x34C2..0x34DB, 0x34F2..)."
+        },
+        {
+          "offset": "0x3817",
+          "type": "padding",
+          "length": 1,
+          "comment": "Alignment byte (fFade's single byte at 0x3216 shifted the palettes to odd offsets); next word 0x3818 is even. Not referenced."
+        },
+        {
+          "offset": "0x3818",
+          "type": "words",
+          "count": 1,
+          "name": "PanelBusyFlag",
+          "comment": "DrawPanel guard: `mov word ptr [3818h],0FFh` / `mov [3818h],0` / `cmp [3818h],0FFh` at 0x3C1C..0x3C6A."
+        },
+        {
+          "offset": "0x381A",
+          "type": "words",
+          "count": 2,
+          "name": "DirtyMapPtrs",
+          "comment": "Two pointers to the active/back tile-redraw maps: InitVGA sets [0x381A]=0x38AE and [0x381C]=0x3E1E (0x3314/0x331A, both operands mode-1 relocated); WaitBlank swaps them (`xchg [381Ch],ax` 0x36AF); DrawBlock marks cells via `mov di,[381Ah]; mov [bx+di],0101h` (0x402). Zero on disk (set at runtime), so typed as words."
+        },
+        {
+          "offset": "0x381E",
+          "type": "bytes",
+          "length": 144,
+          "comment": "3 rows x 0x30 bytes immediately before DirtyMapA, never addressed directly; the same 0x90-byte gap separates map A from map B and follows map B, i.e. guard rows around each 26-row map (hypothesis: absorbs out-of-range row indices)."
+        },
+        {
+          "offset": "0x38AE",
+          "type": "bytes",
+          "length": 1248,
+          "name": "DirtyMapA",
+          "comment": "Tile-redraw map A: 26 rows x 0x30 bytes. Scrolled by the strip routines - DrawBottomStrip `mov di,38AEh; mov si,38DEh; mov cx,258h; rep movsw` (0x46A4), DrawTopStrip std-copy from 0x3D2E to 0x3D5E, DrawLeft/RightStrip 0x4DF-byte shifts (0x48A8, 0x4A3F), and the vacated row/column cleared. Row offsets in DirtyMapRowOffsets (0x438E)."
+        },
+        {
+          "offset": "0x3D8E",
+          "type": "bytes",
+          "length": 144,
+          "comment": "3 guard rows (0x90 bytes) between DirtyMapA and DirtyMapB; never addressed directly."
+        },
+        {
+          "offset": "0x3E1E",
+          "type": "bytes",
+          "length": 1248,
+          "name": "DirtyMapB",
+          "comment": "Tile-redraw map B (second page), same 26 x 0x30 layout and the same strip-scroll copies as DirtyMapA (0x46AF, 0x483B, 0x48B3, 0x4A4A)."
+        },
+        {
+          "offset": "0x42FE",
+          "type": "bytes",
+          "length": 144,
+          "comment": "3 guard rows (0x90 bytes) after DirtyMapB; never addressed directly."
+        },
+        {
+          "offset": "0x438E",
+          "type": "words",
+          "count": 26,
+          "name": "DirtyMapRowOffsets",
+          "comment": "Row offsets into a dirty map, 26 entries 0,0x30,...,0x4B0 (initialised): `mov bx,[bx+438Eh]` (row*2) at 0x1FDF/0x3808, `mov di,ss:[di+438Eh]` at 0x2CDC/0x3998."
+        },
+        {
+          "offset": "0x43C2",
+          "type": "words",
+          "count": 3,
+          "name": "ScrollAdjust",
+          "comment": "SetScroll results: [0x43C2] pel-pan/2 (0x45C0, read by DrawCursor at 0x1814), [0x43C4] start adjust (0x45C8), [0x43C6] row adjust (0x459B); all cleared at 0x4528..0x452E."
+        },
+        {
+          "offset": "0x43C8",
+          "type": "words",
+          "count": 1,
+          "comment": "Entry 0 of PageRowAddrTableA - a plain 0 (no shared relocation, unlike entries 1..26)."
+        },
+        {
+          "offset": "0x43CA",
+          "type": "pointers",
+          "count": 26,
+          "name": "PageRowAddrTableA",
+          "comment": "Entries 1..26 of the table indexed by (viewport height>>3)*2 via `mov di,[bp+43C8h]` (0x220, 0x480F, 0x4A26) / `[di+43C8h]` (0x611): each word carries a shared simple relocation (0x43CA..0x43FC) and points into PageRowAddrs (0x4434..0x4466), selecting the start row for the visible page."
+        },
+        {
+          "offset": "0x43FE",
+          "type": "words",
+          "count": 1,
+          "comment": "Entry 0 of PageRowAddrTableB - plain 0 (no relocation)."
+        },
+        {
+          "offset": "0x4400",
+          "type": "pointers",
+          "count": 26,
+          "name": "PageRowAddrTableB",
+          "comment": "Entries 1..26 of the alternate table `mov di,[di+43FEh]` used when SCREEN+0x20 & 0xC0 (0x606..0x60B); relocated words 0x4400..0x4432 pointing into PageRowAddrs (0x4436..0x449E)."
+        },
+        {
+          "offset": "0x4434",
+          "type": "words",
+          "count": 80,
+          "name": "PageRowAddrs",
+          "comment": "VRAM tile-row base addresses (stride 0x300 = 8 scanlines x 0x60) that PageRowAddrTableA/B point into; read as `mov di,[bx+di]` with bx = row*2 (0x615); highest pointer 0x449E + 25 rows reaches 0x44D0. 80 words up to BlockRowOffsets."
+        },
+        {
+          "offset": "0x44D4",
+          "type": "words",
+          "count": 26,
+          "name": "BlockRowOffsets",
+          "comment": "26 tile-row offsets 0,0x300,...,0x4B00: `mov bx,[bx+44D4h]` (tile row*2) at 0x40E/0x200D/0x381B."
+        },
+        {
+          "offset": "0x4508",
+          "type": "words",
+          "count": 1,
+          "name": "AnimFrameCount",
+          "comment": "DO_THE_ANIM frame counter: incremented by DoTheAnimVBlankISR (0x4AF6), waited on `cmp [4508h],4` and reset at 0x4AD1/0x4AD8."
+        },
+        {
+          "offset": "0x450A",
+          "type": "string",
+          "length": 8,
+          "name": "ArkAnmName",
+          "comment": "\"ark.anm\" + NUL: `mov si,450Ah` at 0x4B46 in DO_THE_ANIM, the file name it opens (OpenFile import) - i.e. DO_THE_ANIM is the ARK.ANM player."
+        },
+        {
+          "offset": "0x4512",
+          "type": "words",
+          "count": 3,
+          "name": "AnimBufferPtrs",
+          "comment": "DO_THE_ANIM buffer pointers: [0x4514] = buffer start (`les di,[bp+6]; mov [4514h],di` 0x4B03), [0x4516] = start+0x2000 (end of read buffer, `cmp si,[4516h]` 0x4A77), [0x4512] current read position (0x4A73/0x4A8A/0x4B0F)."
+        }
+      ]
+    }
+  }
+}

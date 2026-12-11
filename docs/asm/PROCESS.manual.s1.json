@@ -1,0 +1,11 @@
+{
+  "module": "PROCESS",
+  "sections": {
+    "code": {
+      "structRefs": [
+        { "from": "0x1B3", "to": "0x20A", "reg": "si", "struct": "Lemming", "note": "InitALemming: SI = Lemmings + TotalReleased*42h (0x19C-0x1B1), the record being spawned" },
+        { "from": "0x253", "to": "0x7FFF", "reg": "si", "struct": "Lemming", "note": "ProcessLemmings/DrawLemmSprites/BlastNearbyLemmings/Restamp/Rebuild walk Lemmings with SI; every state handler, activation routine and lemming helper in this range is entered with SI -> lemming. Checked: where SI is reused (DrawLemmSprites' DrawPointList/DrawExpPoints calls, MoveToPointStopAtPMask, LemmState37's VectorToDirection32/DirectionOffset calls, RoperAimFrame) it is pushed and restored with no [si+disp] operand in between. InitProcess (0x0-0xEC) uses SI for ObjList and the 20h-byte records at shared 74h and is excluded." }
+      ]
+    }
+  }
+}

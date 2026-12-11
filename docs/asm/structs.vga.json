@@ -1,0 +1,923 @@
+{
+  "comment": "Structures owned by the VGA.RKO pass (shared exports MAP/SCREEN/CURSOR/DRAW/BIOS, the BOB queue, the map cell, block/object records, VGA.RKO stack frames). Format: docs/asm/README.md. Field evidence: instruction offsets are VGA.RKO code offsets unless a module is named.",
+  "structs": {
+    "MapVars": {
+      "size": "0x1C",
+      "comment": "MAP export (VGA shared 0x2DD0): map geometry and scroll state. Writers: L2.RKO SetMapSize/SetUpMapTable (+4..+12h), VGA InitVGA (+0Ah/+0Ch/+0Eh, rounds +0 to 16). MAP1 in L2.RKO is a snapshot with the same layout (SetScroll).",
+      "fields": [
+        {
+          "name": "scrollX",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "view x in map pixels (L2 0x1221 starts it at -20h; PrepareForDraw, DrawTheBack (+10h)>>4)"
+        },
+        {
+          "name": "scrollY",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "view y in map pixels (PrepareForDraw, DrawTheBack >>3)"
+        },
+        {
+          "name": "pixWidth",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "map width in pixels, MapSizeTable (L2 0x15F1); PMASK row bytes = >>3 (0xA2)"
+        },
+        {
+          "name": "pixHeight",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "map height in pixels (L2 0x15F9; PMASK+2 at 0xC7)"
+        },
+        {
+          "name": "rowBytes",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "bytes per map row = (width>>4)*4 (L2 SetUpMapTable 0x167F; DrawSmallLevel 0x38A)"
+        },
+        {
+          "name": "mapOff",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "offset of the map cells (MapCell) in mapSeg: GetMemPointer(MEM+8) DI (0x33B1); base of the row table (L2 0x1685)"
+        },
+        {
+          "name": "mapSeg",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "segment of the map cells (0x33B5; `mov ds/es,[MAP+0Ch]` everywhere)"
+        },
+        {
+          "name": "tileSeg",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "segment of tile 0's graphics; tile t = tileSeg + t*8 (128-byte planar 16x8 tiles), GetMemPointer(MEM+0, SpriteAlloc) at 0x3399"
+        },
+        {
+          "name": "rowTable",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "near pointer to height>>3 words: mapOff + row*rowBytes (L2 0x1664); indexed (y>>3)*2 (0x3A7, 0xDF)"
+        },
+        {
+          "name": "colTable",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "near pointer to the column-offset table 0,4,8.. (L2 0x168D); DrawTheBack 0x212, strip routines"
+        },
+        {
+          "name": "scrollMinX",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "left scroll limit; L2 0x3856 clamps scrollX to [scrollMinX, scrollMaxX]; editable area starts at +10h (PutPixelInBack 0xA29)"
+        },
+        {
+          "name": "scrollMinY",
+          "offset": "0x16",
+          "type": "word",
+          "comment": "top scroll limit (L2 0x386A; DrawPlaneMask starts at +10h, 0xB9)"
+        },
+        {
+          "name": "scrollMaxX",
+          "offset": "0x18",
+          "type": "word",
+          "comment": "right scroll limit; view is 140h wide (DrawSmallLevel width = scrollMaxX+140h-scrollMinX, 0x2A6)"
+        },
+        {
+          "name": "scrollMaxY",
+          "offset": "0x1A",
+          "type": "word",
+          "comment": "bottom scroll limit; view is 0A0h high (0xCA, 0x2C1)"
+        }
+      ]
+    },
+    "ScreenVars": {
+      "size": "0x22",
+      "comment": "SCREEN export (VGA shared 0x2DEC): VRAM page/scroll state. InitVGA zeroes it (0x3286) and sets the constants. SCREEN1 in L2.RKO is a snapshot with the same layout (SetScroll, WaitBlank). Pages are 0x60 bytes (384 px) per scanline.",
+      "fields": [
+        {
+          "name": "rowOffset",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "(scrollY&7)*60h: sub-tile vertical offset in bytes (0x32E7; SetScroll adds it to the start address)"
+        },
+        {
+          "name": "xByte",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "scrollX>>2, the view's byte column (0x32DB); backgrounds use xByte&~3 (0x617, 0x4213)"
+        },
+        {
+          "name": "spare04",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "not referenced by any module"
+        },
+        {
+          "name": "showPage",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "page shown by the CRTC (SetScroll start address, 0x4568); rotated with drawPage/backPage by L2 SwapBuffers (0x3777..0x37D0)"
+        },
+        {
+          "name": "drawPage",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "page being drawn: every sprite/block/cursor blit targets it (0x416, 0x2015, 0x2BA6)"
+        },
+        {
+          "name": "backPage",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "third page: source of ReplaceBack's whole-page copy (0x42EA..)"
+        },
+        {
+          "name": "pageRowSel",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "always 0D0h (0x3308): (value>>3)*2 indexes PageRowAddrTableA/B (0x218, 0x5FB, 0x41F6)"
+        },
+        {
+          "name": "lineBytes",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "60h (0x32FC); written only"
+        },
+        {
+          "name": "spare10",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "0D0h (0x3302); written only"
+        },
+        {
+          "name": "spare12",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "0F960h (0x330E); written only"
+        },
+        {
+          "name": "pageBase0",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "5D60h: base of showPage before xByte (0x32AA, 0x360B)"
+        },
+        {
+          "name": "pageBase1",
+          "offset": "0x16",
+          "type": "word",
+          "comment": "0F60h: base of drawPage (0x32B0)"
+        },
+        {
+          "name": "pageBase2",
+          "offset": "0x18",
+          "type": "word",
+          "comment": "0AB60h: base of backPage (0x32B6)"
+        },
+        {
+          "name": "spare1A",
+          "offset": "0x1A",
+          "type": "word",
+          "comment": "not referenced"
+        },
+        {
+          "name": "xPhase",
+          "offset": "0x1C",
+          "type": "word",
+          "comment": "0 or 2: (scrollX>>2)&2, byte offset for an 8-px-odd scroll (PrepareForDraw 0x8F4); added to every draw destination"
+        },
+        {
+          "name": "xPhaseOther",
+          "offset": "0x1E",
+          "type": "word",
+          "comment": "xPhase of the other page; WaitBlank swaps the pair (0x36B6)"
+        },
+        {
+          "name": "modeFlags",
+          "offset": "0x20",
+          "type": "word",
+          "comment": "bit 1/2/3/4 bottom/top/right/left edge copy pending, 6/7 page-layout selectors (0C0h: PageRowAddrTableB), 8/9 (300h) whole-page copy (ReplaceBack 0x419A..0x41D9, DrawTheBack 0x296); bit 0/6 select SetScroll's fixed page bases"
+        }
+      ]
+    },
+    "CursorVars": {
+      "size": "0x16",
+      "comment": "CURSOR export (VGA shared 0xCC6): mouse cursor. L2.RKO GetCoords writes x/y, PROCESS.RKO/L2.RKO read mapX/mapY. L2 0x257 zeroes 11h words from CURSOR+14h (saveRowPtr plus CursorSaveRowAddrs).",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "screen x as stored by GetCoords (init 0B0h, 0x333E); DrawCursor draws the 16x16 shape from x-20h (0x17EA)"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "screen y (init 60h); y >= 0B0h = over the panel (0x180C, 0x3C22; PROCESS 0xBAE6)"
+        },
+        {
+          "name": "mapX",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "x + MAP.scrollX: the world cursor (PROCESS 0xBAC7..0xBADF); shown by DrawDebug (0x1B28)"
+        },
+        {
+          "name": "mapY",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "y + MAP.scrollY (PROCESS 0xBAE2); shown by DrawDebug (0x1B31)"
+        },
+        {
+          "name": "shape",
+          "offset": "0x08",
+          "type": "far",
+          "comment": "far pointer to the current 4-plane 16x16 shape (GetMemPointer(MEM+0Eh) at 0x3364; MakeCursorFan/Box/Cross set the offset 0x1ACF..0x1AEB)"
+        },
+        {
+          "name": "plane0",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "clipped shape plane pointers, 40h apart (0x1837..0x184C; read by CursorDrawIfShown 0x197A..0x1A32)"
+        },
+        {
+          "name": "plane1",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "plane2",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "plane3",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "saveRowPtr",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "ScreenYTable entry of the first drawn row (0x17E6; CursorSaveUnder/Restore 0x1906, 0x1946)"
+        }
+      ]
+    },
+    "DrawSlots": {
+      "size": "0x08",
+      "comment": "DRAW export (VGA shared 0x2E0E): near draw handlers that PROCESS.RKO copies into Lemming.drawHandler (PROCESS 0x7DE7: DRAW+0, 0x7E1B: DRAW+4). Set by InitVGA 0x3320..0x332F.",
+      "fields": [
+        {
+          "name": "sprite",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "DrawHandler_SpriteShape (1EF3h)"
+        },
+        {
+          "name": "sprite2",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "DrawHandler_SpriteShape again (1EF3h); no reader found"
+        },
+        {
+          "name": "figure",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "DrawHandler_CompiledFigure (1F5Ch)"
+        },
+        {
+          "name": "spare",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "zeroed by InitVGA, not referenced"
+        }
+      ]
+    },
+    "BiosPorts": {
+      "size": "0x06",
+      "comment": "BIOS export (VGA shared 0x2DCA). Both VGA InitVGA (0x329F) and L2.RKO (0x36/0x3D) store the CRTC/status ports.",
+      "fields": [
+        {
+          "name": "spare",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "not referenced"
+        },
+        {
+          "name": "crtcPort",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "3D4h (SetCRTCStartAndPan 0x3671, 0x4624)"
+        },
+        {
+          "name": "statusPort",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "3DAh (input status 1)"
+        }
+      ]
+    },
+    "BOBEntry": {
+      "size": "0x0A",
+      "comment": "One BOBList entry (VGA shared 0xF02, 128 entries): written by AddBOB's 5 stosw (0x1EA0..0x1EAD), drawn by DrawBOBs.",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "frame",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "DrawBOBs reads the low byte (0x1D81)"
+        },
+        {
+          "name": "frameTable",
+          "offset": "0x06",
+          "type": "far",
+          "comment": "far pointer to the shape's frame table: word 0 = frame count, then near pointers to SpriteFrame records"
+        }
+      ]
+    },
+    "SpriteFrame": {
+      "size": "0x06",
+      "comment": "One sprite frame record, reached through a frame table (count word, then near pointers): DrawBOBs 0x1D9D, DrawHandler_SpriteShape 0x1F31, PutBOBInBack 0xC04, the panel icon routines (+4 at 0x3CF1, 0x3D54).",
+      "fields": [
+        {
+          "name": "xOff",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "added to x"
+        },
+        {
+          "name": "yOff",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "added to y"
+        },
+        {
+          "name": "shape",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "near pointer (same segment) to a SpriteShapeHeader"
+        }
+      ]
+    },
+    "SpriteShapeHeader": {
+      "size": "0x0C",
+      "comment": "L2SS sprite header as used at runtime by DrawSpriteShapeBody (0x2A65..0x2A85), BurnSpriteIntoBack/DigSpriteFromBack and their plane decoders.",
+      "fields": [
+        {
+          "name": "pixWidth",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "pixHeight",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "plane0",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "near pointers to the four L2SS plane streams (x phase 0..3)"
+        },
+        {
+          "name": "plane1",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "plane2",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "plane3",
+          "offset": "0x0A",
+          "type": "word"
+        }
+      ]
+    },
+    "MapCell": {
+      "size": "0x04",
+      "comment": "One terrain map cell as stored at MAP.mapSeg:MAP.mapOff (the level's L2MP entry, both words big-endian, so code reads them with xchg ah,al). A second layer of the same size follows 1ECCh bytes later (DrawBackBlock 0x579, DigGatherCell 0x14C5).",
+      "fields": [
+        {
+          "name": "flags",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "big-endian modifier: 4000h background (first byte & 40h, 0xFC, 0x624), 1000h steel/undiggable (0xFFE, 0x1429)"
+        },
+        {
+          "name": "tile",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "big-endian: low 10 bits = tile number (graphics at MAP.tileSeg + tile*8), top 6 bits kept on writes (0x57D, 0xA82)"
+        }
+      ]
+    },
+    "ObjectPiece": {
+      "size": "0x08",
+      "comment": "One 8-byte sub-entry of an L2.RKO ObjList record (from record+16h; L2 DrawChainSegments 0x3E16, AnimateObject 0x412E). VGA.RKO receives it in SI (DrawABackBlock) or DI (AnimateBlockObject/Dn, AnimateSpriteObject/Dn).",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "flags",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "low byte = block-definition index; 100h display-only, 200h write both map layers, 400h redraw pending, 1000h animated, 2000h sprite (AddBOB) instead of block; 8000h = empty (0x93C..0x9B4; L2 0x3E20)"
+        },
+        {
+          "name": "frame",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "current animation frame (0x1F, 0x978, 0xA00)"
+        }
+      ]
+    },
+    "BlockDrawRec": {
+      "size": "0x06",
+      "comment": "The (x, y, tile) record DrawBlock/DrawBackBlock take in SI; VGA builds it in BackBlockScratchObj (shared 0x0A) from DrawABackBlock (0x9BF), PutPixelInBack (0xAFA) and BurnSpriteIntoBack (0xD61).",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "map pixel x (16-aligned by callers)"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "map pixel y (8-aligned)"
+        },
+        {
+          "name": "tile",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "tile number stored into the map cell and drawn (0x570, 0x648)"
+        }
+      ]
+    },
+    "BlockDef": {
+      "size": "0x08",
+      "comment": "Block (animated terrain object) definition at BlockDataSeg:[BlockIndex + n*2] (AnimateBlockObject 0x16, DrawABackBlock 0x94D). Frame pointers follow from +6; each frame is width*height tile words.",
+      "fields": [
+        {
+          "name": "frameCount",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "1 = static (0x19, 0x9F9)"
+        },
+        {
+          "name": "tilesWide",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "(0x9CF)"
+        },
+        {
+          "name": "tilesHigh",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "(0x9C7)"
+        },
+        {
+          "name": "frames",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "first of frameCount near pointers to tile-word grids (`mov bp,es:[bp+6]` with bp = def + frame*2, 0x9A9)"
+        }
+      ]
+    },
+    "BackCellRec": {
+      "size": "0x06",
+      "comment": "BOBBackCellList record (VGA shared 0xC10). BurnSpriteIntoBack uses the first 4 bytes (stride 4, BurnGatherCell 0x109C), DigSpriteFromBack all 6 (DigGatherCell 0x14CF..0x151A).",
+      "fields": [
+        {
+          "name": "cellSeg",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "tile graphics segment; 0 = steel cell, skipped; 0FFFFh (dig only) = background-flagged cell"
+        },
+        {
+          "name": "tile",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "tile number (private copy if one was allocated)"
+        },
+        {
+          "name": "bgTile",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "dig only: tile of the second map layer revealed by digging"
+        }
+      ]
+    },
+    "DrawTextFieldEntry": {
+      "size": "0x04",
+      "comment": "DrawTextFieldTable entry (VGA code 0x3F40, 12 entries): read as cs:[si] / cs:[si+2] by DrawTextDispatchChangedFields (0x3EC3, 0x3EE8).",
+      "fields": [
+        {
+          "name": "textRec",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "L2.RKO DT_* text record (name relocation; DrawTextRecord)"
+        },
+        {
+          "name": "handler",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "near handler called with SI = record"
+        }
+      ]
+    },
+    "DrawTextRecord": {
+      "size": "0x06",
+      "comment": "Head of an L2.RKO DT_icon1..8 / DTmain_txt.. record as VGA reads it (DrawPanelField_ViaDTGetValIconText 0x3F13..0x3F18).",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "text",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "start of the text; slot counters store two ASCII digits here"
+        }
+      ]
+    },
+    "PalRGB": {
+      "size": "0x03",
+      "comment": "One 6-bit VGA DAC palette entry (LevelPalette/FadeWorkPalette; SetLevelColours 0x3478..0x34A7).",
+      "fields": [
+        {
+          "name": "r",
+          "offset": "0x00",
+          "type": "byte"
+        },
+        {
+          "name": "g",
+          "offset": "0x01",
+          "type": "byte"
+        },
+        {
+          "name": "b",
+          "offset": "0x02",
+          "type": "byte"
+        }
+      ]
+    },
+    "SpriteDrawFrame": {
+      "size": "0x32",
+      "comment": "DrawSpriteShapeBody's stack frame (push cx,dx,di,bp,bx; sub sp,28h at 0x2A72..0x2A7A; freed by add sp,32h at 0x2D03). Pass n (0..3) draws one sprite plane into one VGA plane; the left-clip tables rotate which pass gets which plane.",
+      "fields": [
+        {
+          "name": "dest3",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "VRAM destination for pass 3 (0x2C02)"
+        },
+        {
+          "name": "dest2",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "dest1",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "dest0",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "(0x2BD8)"
+        },
+        {
+          "name": "mapMask3",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "Sequencer Map Mask word per pass, SpritePlaneMapMaskRotation (0x2BCE..0x2BFF)"
+        },
+        {
+          "name": "mapMask2",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "mapMask1",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "mapMask0",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "skip3",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "pixels skipped at each row start (BX to the plane callback), SpriteClipSkipAdjustTable"
+        },
+        {
+          "name": "skip2",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "skip1",
+          "offset": "0x14",
+          "type": "word"
+        },
+        {
+          "name": "skip0",
+          "offset": "0x16",
+          "type": "word"
+        },
+        {
+          "name": "bytes3",
+          "offset": "0x18",
+          "type": "word",
+          "comment": "visible bytes per row for the pass; 0 = pass skipped (0x2C20)"
+        },
+        {
+          "name": "bytes2",
+          "offset": "0x1A",
+          "type": "word"
+        },
+        {
+          "name": "bytes1",
+          "offset": "0x1C",
+          "type": "word"
+        },
+        {
+          "name": "bytes0",
+          "offset": "0x1E",
+          "type": "word"
+        },
+        {
+          "name": "stream3",
+          "offset": "0x20",
+          "type": "word",
+          "comment": "L2SS plane stream for the pass (advanced past top-clipped rows by SkipL2SSRows)"
+        },
+        {
+          "name": "stream2",
+          "offset": "0x22",
+          "type": "word"
+        },
+        {
+          "name": "stream1",
+          "offset": "0x24",
+          "type": "word"
+        },
+        {
+          "name": "stream0",
+          "offset": "0x26",
+          "type": "word"
+        },
+        {
+          "name": "clipTop",
+          "offset": "0x28",
+          "type": "byte",
+          "comment": "pushed BX from ClipSpriteToView: BL rows clipped at the top"
+        },
+        {
+          "name": "clipLeft",
+          "offset": "0x29",
+          "type": "byte",
+          "comment": "BH pixels clipped at the left"
+        },
+        {
+          "name": "rows",
+          "offset": "0x2A",
+          "type": "word",
+          "comment": "pushed BP: visible rows"
+        },
+        {
+          "name": "cols",
+          "offset": "0x2C",
+          "type": "word",
+          "comment": "pushed DI: visible width in pixels"
+        },
+        {
+          "name": "y",
+          "offset": "0x2E",
+          "type": "word",
+          "comment": "pushed DX: view-relative y after ClipSpriteToView"
+        },
+        {
+          "name": "x",
+          "offset": "0x30",
+          "type": "word",
+          "comment": "pushed CX: view-relative x after ClipSpriteToView"
+        }
+      ]
+    },
+    "BackSpriteFrame": {
+      "size": "0x20",
+      "comment": "Stack frame shared by BurnSpriteIntoBack (0xC15..0xC78) and DigSpriteFromBack (0x116E..0x11D1) and passed in BP to their helpers (gather/decode/erase/copy).",
+      "fields": [
+        {
+          "name": "dest3",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "scratch destination of sprite plane 3; the 4 slots are filled rotated by x&3 (PlaneSlotStrideTable, 0xE35)"
+        },
+        {
+          "name": "dest2",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "dest1",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "dest0",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "sprite plane 0 (SpriteShapeHeader.plane0, 0xE68)"
+        },
+        {
+          "name": "mapRowBytes",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "MAP.pixWidth>>2 & ~3 = bytes per map row (0xCA6..0xCB1)"
+        },
+        {
+          "name": "scratchRowStep",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "rowBytes*8: one 8-row cell band in scratch (0xC9A..0xCA3)"
+        },
+        {
+          "name": "plane3",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "scratch plane 3 base in BOBBackPlaneBuffers"
+        },
+        {
+          "name": "plane2",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "plane1",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "plane0",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "= 10h, BOBBackPlaneBuffers (0xC68)"
+        },
+        {
+          "name": "planeSize",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "rowBytes * covered pixel rows"
+        },
+        {
+          "name": "rowBytes",
+          "offset": "0x16",
+          "type": "word",
+          "comment": "scratch bytes per pixel row = covered pixel width/4"
+        },
+        {
+          "name": "rows",
+          "offset": "0x18",
+          "type": "word",
+          "comment": "covered 8-px cell rows"
+        },
+        {
+          "name": "cols",
+          "offset": "0x1A",
+          "type": "word",
+          "comment": "covered 16-px cell columns"
+        },
+        {
+          "name": "y",
+          "offset": "0x1C",
+          "type": "word",
+          "comment": "pushed DX: sprite y"
+        },
+        {
+          "name": "x",
+          "offset": "0x1E",
+          "type": "word",
+          "comment": "pushed CX: sprite x"
+        }
+      ]
+    },
+    "PointListFrame": {
+      "size": "0x0E",
+      "comment": "DrawPointList's stack frame (push ax; sub sp,0Ch at 0x38AA; add sp,0Eh at 0x3A5A), also used by the PointStep* handlers through BP.",
+      "fields": [
+        {
+          "name": "stepsLeft",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "(0x38BE, 0x39C4)"
+        },
+        {
+          "name": "pmaskBit",
+          "offset": "0x03",
+          "type": "byte",
+          "comment": "PMASK bit of the current point (0x38F6), rotated by the x steps"
+        },
+        {
+          "name": "seqIndex",
+          "offset": "0x04",
+          "type": "byte",
+          "comment": "low byte of the Map Mask word = 2 (0x393A; out 3C4h,ax at 0x397B)"
+        },
+        {
+          "name": "planeBit",
+          "offset": "0x05",
+          "type": "byte",
+          "comment": "Map Mask plane bit, rotated by the x steps (0x3AD9)"
+        },
+        {
+          "name": "mirrorOfs",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "0 or 10h: half of PointListStepTable (0x38D2)"
+        },
+        {
+          "name": "stepCount",
+          "offset": "0x0C",
+          "type": "byte",
+          "comment": "pushed AL (0x3A51)"
+        },
+        {
+          "name": "flags",
+          "offset": "0x0D",
+          "type": "byte",
+          "comment": "pushed AH: 80h mirror, 40h stop on PMASK; low nibble view-clip bits 1 y<0, 2 y>0D0h, 4 x right, 8 x left"
+        }
+      ]
+    },
+    "PutPixelFrame": {
+      "size": "0x0A",
+      "comment": "PutPixelInBack stack frame (push si,ax,dx,cx,cx; mov bp,sp at 0xA04..0xA09; popped at 0xB45).",
+      "fields": [
+        {
+          "name": "tile",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "tile number actually written (private copy or the original, 0xA94/0xABC)"
+        },
+        {
+          "name": "x",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "pushed CX"
+        },
+        {
+          "name": "y",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "pushed DX"
+        },
+        {
+          "name": "colour",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "pushed AX: AL = colour (stosb at 0xAF9)"
+        },
+        {
+          "name": "savedSi",
+          "offset": "0x08",
+          "type": "word"
+        }
+      ]
+    }
+  }
+}

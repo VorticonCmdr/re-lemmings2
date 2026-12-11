@@ -1,0 +1,836 @@
+{
+  "module": "BOBS256",
+  "sections": {
+    "code": {
+      "code": [
+        {
+          "offset": "0x6",
+          "name": "BOBInit",
+          "comment": "BOBInit (export): initialises a BOB system record and lays out its four handle pools.\nIn: DS:SI -> BobSystem (0x120 bytes + pools), AX/BX/CX/DX = number of bitmaps/worlds/routines/fonts | Out: CF clear | Destroys: AX, BX, CX, DX, BP\nDetails: stores the four pool sizes at +12h..+18h (0x6-0xF), then the pools start at SI+120h in the order bitmaps (12h bytes each), worlds (12h), routines (0Ch), fonts (2Eh): +2/+4/+6/+8 = their bases (0x12-0x4D); the handed-out counts +0Ah..+10h are zeroed (0x50-0x5B) and +0D4h..+0DCh get the Map Mask words 0F02h, 0102h, 0202h, 0402h, 0802h (0x5E-0x77; never read in this module). Corrects the earlier header, which had the pool order and counts swapped (+2 is the bitmap pool sized by AX, +4 the world pool sized by BX)."
+        },
+        {
+          "offset": "0x7F",
+          "name": "BOBBitmapOpen",
+          "comment": "BOBBitmapOpen (export): opens one bitmap, a list of bitmaps, or re-initialises an existing one.\nIn: BX = BobSystem, AL = mode; mode 0: DS:SI -> BobBitmapParams; mode 1: DS:SI -> 0-terminated list of BobBitmapParams pointers; mode 2: CX = existing handle, DS:SI -> params | Out: mode 0: AX = handle (index | 8000h); mode 1: SI = BX+0E0h -> 0-terminated handle list; CF clear (AL > 2: RETF with nothing done) | Destroys: AX, DX, DI, ES (+ SI)\nDetails: AllocHandleFromPool + SlotAddressFromIndex + CopyOpenParamsIntoSlot (0x8C-0x93); mode 1 loops over the list storing each handle with STOSW into BobSystem.handleList (0x99-0xBC, no bound check); mode 2 skips the allocation (0xC3-0xC8). On a full pool see AllocHandleFromPool. Corrects the earlier header: mode 1 stores handles, not slot addresses, and mode 2 re-opens the handle in CX."
+        },
+        {
+          "offset": "0xCD",
+          "name": "AllocHandleFromPool",
+          "comment": "AllocHandleFromPool: takes the next bitmap handle.\nIn: BX = BobSystem | Out: AX = index | 8000h, BobSystem.bitmapCount + 1 | Destroys: -\nDetails: count [BX+0Ah] vs size [BX+12h] (0xCD-0xD3). Pool full: POP AX (drops its own return address), STC, near RET (0xDE-0xE0) - meant to return from the export with CF set, but the export was entered by a far call, so the near RET pops only the offset of the far return address and leaves its segment on the stack (and in mode 1 the pushed SI/DI/ES are in the way too): an original bug; a full pool would crash. The world/routine/font allocators (0x184, 0x2C5, 0x3B3) have the same exit. Bitmap-only: the other pools have their own allocators."
+        },
+        {
+          "offset": "0xE1",
+          "name": "CopyOpenParamsIntoSlot",
+          "comment": "CopyOpenParamsIntoSlot: initialises a bitmap record from BOBBitmapOpen parameters.\nIn: DS:SI -> BobBitmapParams, DI -> BobBitmapSlot | Out: record filled | Destroys: AX, DX, ES\nDetails: width, height, +4, flags and the pixel far pointer go to +0..+0Ah (0xE7-0x105); the draw page +0Ch = pixel offset, plus pitch*height when flags bit 0 is set (two pages in one segment, 0x106-0x116); +0Eh = pixel segment, +10h = pitch (0x117-0x11F). BOBBitmapSwap later exchanges the two pages."
+        },
+        {
+          "offset": "0x125",
+          "name": "SlotAddressFromIndex",
+          "comment": "SlotAddressFromIndex: converts a bitmap handle to its record address.\nIn: AX = handle (bits 12-15 ignored), BX = BobSystem | Out: AX = DI = [BX+2] + 12h*(AX & 0FFFh) | Destroys: - (DX preserved)\nDetails: 0x125-0x134. Bitmap pool only (the world pool has WorldSlotAddressFromIndex)."
+        },
+        {
+          "offset": "0x135",
+          "name": "BOBBitmapClose",
+          "comment": "BOBBitmapClose (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -\nDetails: handles are never freed individually; BOBInit resets a whole system."
+        },
+        {
+          "offset": "0x136",
+          "name": "BOBWorldOpen",
+          "comment": "BOBWorldOpen (export): opens one world, a list of worlds, or re-initialises an existing one.\nIn: BX = BobSystem, AL = mode (as BOBBitmapOpen), DS:SI -> BobWorldParams (mode 1: list of pointers), CX = handle for mode 2 | Out: mode 0: AX = handle (index | 4000h); mode 1: SI = BX+0E0h -> handle list; CF clear | Destroys: AX, CX, DX, BP, DI, ES (+ SI)\nDetails: AllocWorldHandle + WorldSlotAddressFromIndex + CopyWorldOpenParamsIntoSlot (0x143-0x14A), list loop 0x150-0x178, mode 2 0x17A-0x17F. GAL.RKO GalOpF_SetScrollWorld uses mode 2 to move its scroll world."
+        },
+        {
+          "offset": "0x184",
+          "name": "AllocWorldHandle",
+          "comment": "AllocWorldHandle: takes the next world handle.\nIn: BX = BobSystem | Out: AX = index | 4000h, worldCount + 1 | Destroys: -\nDetails: count [BX+0Ch] vs size [BX+14h] (0x184-0x18A), increment and tag (0x18C-0x194). Pool full: POP AX / STC / near RET (0x195-0x197), the same broken exit as AllocHandleFromPool (the near RET cannot leave the far-called export cleanly; the earlier header said it returns straight from the export). Caller: BOBWorldOpen."
+        },
+        {
+          "offset": "0x198",
+          "name": "CopyWorldOpenParamsIntoSlot",
+          "comment": "CopyWorldOpenParamsIntoSlot: initialises a world record from BOBWorldOpen parameters.\nIn: DS:SI -> BobWorldParams, DI -> BobWorldSlot, BX = BobSystem | Out: record filled | Destroys: AX, CX, DX, BP, ES\nDetails: stores width, height (0x19D-0x1A4), the bitmap's record address (SlotAddressFromIndex of [SI+4], 0x1AA-0x1B4), bitmap x/y position in the world (0x1B5-0x1C0), then clip right = min(x + bitmap width, world width) and clip bottom = min(y + bitmap height, world height) (0x1C1-0x1DB), then params +0Ah/+0Ch (0x1DC-0x1E3, not read anywhere in BOBS256). Callers: BOBWorldOpen (0x14A, 0x167, 0x17F)."
+        },
+        {
+          "offset": "0x1E6",
+          "name": "WorldSlotAddressFromIndex",
+          "comment": "WorldSlotAddressFromIndex: converts a world handle to its slot address.\nIn: AX = world handle (tag bits 12-15 ignored), BX = BOB system | Out: DI = AX = [BX+4] + 18*(AX & 0FFFh) | Destroys: - (DX preserved)\nDetails: AND AX,0FFFh, MUL by 12h, ADD [BX+4] (the world pool base set by BOBInit) (0x1E6-0x1F5). Called before nearly every world-based operation (BOBWorldOpen, BOBWorldClip, BOBDraw, BOBFontDraw, BOBLineDraw, ...). The earlier name \"CheckClipBounds\" was a guess from its call positions; it does no clipping."
+        },
+        {
+          "offset": "0x1F6",
+          "name": "BOBWorldClose",
+          "comment": "BOBWorldClose (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x1F7",
+          "name": "BOBWorldClip",
+          "comment": "BOBWorldClip (export): clips a rectangle to a world's bitmap window.\nIn: BX = BobSystem, AX = world handle, CX/DX = x/y, BP/SI = width/height | Out: CF set if nothing is left; else CX/DX = clipped left/top, BP/SI = clipped right - left / bottom - top (inclusive edges, i.e. width-1 / height-1) | Destroys: AX, BX, DI\nDetails: right = x + width - 1, bottom = y + height - 1 (0x1FA-0x1FF), CF if the world's clip right/bottom (+0Ah/+0Ch) is negative (0x200-0x20C), right/bottom = min with them (0x20E-0x218), left/top = max with the bitmap position (+6/+8, negative taken as 0) (0x21A-0x236), then the extents (0x238-0x23E). No other module imports it (no BOBWorldClip relocation anywhere)."
+        },
+        {
+          "offset": "0x244",
+          "name": "BOBRoutineOpen",
+          "comment": "BOBRoutineOpen (export): opens one routine object (three far callbacks), a list, or re-initialises one.\nIn: BX = BobSystem, AL = mode (as BOBBitmapOpen), DS:SI -> BobRoutine-layout parameters (mode 1: list of pointers), CX = handle for mode 2 | Out: mode 0: AX = handle (index | 2000h); mode 1: SI = BX+0E0h -> handle list; CF clear | Destroys: AX, DX, DI, ES (+ SI)\nDetails: AllocRoutineHandle + RoutineSlotAddressFromIndex + CopyRoutineParamsWithDefaults (0x251-0x258). The callbacks are stored in the 12-byte routine record (+0/+4/+8); BOBRoutineDraw copies them to BobSystem +4Ch/+50h/+54h when drawing (the earlier header said they were stamped there directly). No other module imports it (only BOBFontDraw's routine option could use routine objects)."
+        },
+        {
+          "offset": "0x292",
+          "name": "CopyRoutineParamsWithDefaults",
+          "comment": "CopyRoutineParamsWithDefaults: fills a routine record from three far pointers, defaulting two of them.\nIn: DS:SI -> 3 far pointers, ES:DI -> BobRoutineSlot | Out: record filled | Destroys: AX, SI, DI, ES\nDetails: the first pointer (draw) is copied as given (0x297-0x298), with no default; a null-segment second pointer (clip) becomes CS:3D8h DefaultRoutineClipCallback (0x299-0x2A6) and a null third (address) CS:3DCh DefaultRoutineAddressCallback (0x2AE-0x2BB). So a routine object always needs its own draw callback; the earlier header's claim that a default routine draws like a plain bitmap is wrong."
+        },
+        {
+          "offset": "0x2C5",
+          "name": "AllocRoutineHandle",
+          "comment": "AllocRoutineHandle: takes the next routine handle.\nIn: BX = BobSystem | Out: AX = index | 2000h | Destroys: -\nDetails: count [BX+0Eh] vs size [BX+16h] (0x2C5-0x2CB). Pool full: the same broken POP AX / STC / near RET exit as AllocHandleFromPool (0x2D6-0x2D8). Handle tags: 8000h bitmap, 4000h world, 2000h routine, 1000h font; every slot-address routine masks them off with 0FFFh, so a handle of the wrong kind is not detected."
+        },
+        {
+          "offset": "0x2D9",
+          "name": "RoutineSlotAddressFromIndex",
+          "comment": "RoutineSlotAddressFromIndex: converts a routine handle to its record address.\nIn: AX = handle, BX = BobSystem | Out: AX = DI = [BX+6] + 0Ch*(AX & 0FFFh) | Destroys: - (DX preserved)\nDetails: 0x2D9-0x2E8."
+        },
+        {
+          "offset": "0x30D",
+          "name": "BOBRoutineClose",
+          "comment": "BOBRoutineClose (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x30E",
+          "name": "BOBFontOpen",
+          "comment": "BOBFontOpen (export): opens one font, a list of fonts, or re-initialises one.\nIn: BX = BobSystem, AL = mode (as BOBBitmapOpen), DS:SI -> 22-byte font parameters (the first 16h bytes of BobFontSlot; mode 1: list of pointers), CX = handle for mode 2 | Out: mode 0: AX = handle (index | 1000h); mode 1: SI = BX+0E0h -> handle list; CF clear | Destroys: AX, CX, DX, DI, ES (+ SI)\nDetails: AllocFontHandle + FontSlotAddressFromIndex + CopyFontOpenParamsIntoSlot (0x31B-0x322). Used by GAL.RKO OpenFontResource (font.dat)."
+        },
+        {
+          "offset": "0x35C",
+          "name": "CopyFontOpenParamsIntoSlot",
+          "comment": "CopyFontOpenParamsIntoSlot: initialises a font slot from a BOBFontOpen parameter block and picks its glyph routine.\nIn: DS:SI -> 22-byte params, DI -> font slot | Out: slot filled | Destroys: AX, CX, DX, SI, ES\nDetails: REP MOVSB 16h bytes (0x361-0x364): +0 glyph width, +2 height, +4 glyph type, +6 extra line spacing, +8 flags (bit1 proportional), +0Ah glyph data far pointer, +0Eh char remap far pointer (segment 0 = none), +12h width table far pointer. Then +16h = width*height (bytes per glyph, 0x367-0x36E) and further derived fields from +1Ch; the glyph routine word +1Ah = GlyphDrawRoutineDefault, Type1 or TypeFF by type +4 (0x38E-0x3AF). Caller: BOBFontOpen (0x357)."
+        },
+        {
+          "offset": "0x3D7",
+          "name": "BOBFontClose",
+          "comment": "BOBFontClose (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -\nDetails: all four *Close exports and BOBBitmapMove/BOBBitmapClear are lone RETFs."
+        },
+        {
+          "offset": "0x3D8",
+          "name": "DefaultRoutineClipCallback",
+          "kind": "entry",
+          "comment": "DefaultRoutineClipCallback: far wrapper around SnapshotDrawRect, installed for a null second routine pointer.\nIn: as SnapshotDrawRect | Out: CF as SnapshotDrawRect | Destroys: as SnapshotDrawRect\nDetails: stored as CS:03D8h by CopyRoutineParamsWithDefaults (0x2A0-0x2A6); BOBRoutineDraw calls it via `call dword ptr [bx+50h]` (0x3EC) and skips the other callbacks on CF."
+        },
+        {
+          "offset": "0x3DC",
+          "name": "DefaultRoutineAddressCallback",
+          "kind": "entry",
+          "comment": "DefaultRoutineAddressCallback: far wrapper around ComputeDestPlanarAddress, installed for a null third routine pointer.\nIn: as ComputeDestPlanarAddress | Out: as ComputeDestPlanarAddress | Destroys: as ComputeDestPlanarAddress\nDetails: stored as CS:03DCh by CopyRoutineParamsWithDefaults (0x2B5-0x2BB); called via `call dword ptr [bx+54h]` (0x3F1)."
+        },
+        {
+          "offset": "0x3E0",
+          "name": "BOBRoutineDraw",
+          "comment": "BOBRoutineDraw (export): draws through a routine object's three callbacks.\nIn: BX = BobSystem, DI = routine handle, AX = world handle, CX/DX = x/y, DS:SI -> BobDrawParams, BP = draw flags (as BOBDraw) | Out: - | Destroys: as the callbacks\nDetails: LoadRoutineCallbacks copies the routine record to BobSystem +4Ch..+57h (0x3E2-0x3E4), WorldSlotAddressFromIndex (0x3E8), then CALL FAR [BX+50h] (clip; CF = nothing to draw, 0x3EC-0x3EF), CALL FAR [BX+54h] (address) and CALL FAR [BX+4Ch] (draw) (0x3F1-0x3F4). With the defaults this is BOBDraw's SnapshotDrawRect / ComputeDestPlanarAddress followed by the caller's own draw routine. Used by GlyphDrawRoutineOverride (0x1114) for BOBFontDraw's per-glyph routine option. Corrects the earlier header (no separate clip check; the first callback has no default). No other module imports it."
+        },
+        {
+          "offset": "0x3F8",
+          "name": "BOBDraw",
+          "comment": "BOBDraw (export): draws a planar image or an L2SS sprite into a world.\nIn: BX = BobSystem, AX = world handle, CX/DX = x/y in world coordinates, DS:SI -> BobDrawParams, BP = flags (bit0 clip against the world's bitmap window, bit1 draw upside down) | Out: - | Destroys: AX, CX, DX, SI, DI, BP, ES\nDetails: WorldSlotAddressFromIndex (0x3F9), SnapshotDrawRect (copy and clip, CF = invisible, 0x3FD), ComputeDestPlanarAddress (0x402), then BlitPlanarRect if the clipped width and height are both > 0 (0x405-0x417). Without bit0 nothing is clipped. Callers: GAL.RKO (DrawBobSprite 0x16AB/0x16C8, LoadAndDrawBitmapResource 0x1345, GalOpFFFF_StampCtxImage 0xEB0), GlyphDrawRoutineDefault (0x10FB)."
+        },
+        {
+          "offset": "0x41B",
+          "name": "SnapshotDrawRect",
+          "comment": "SnapshotDrawRect: copies the BOBDraw parameters into the system record and clips them.\nIn: BX = BobSystem, DS:SI -> BobDrawParams, DI -> BobWorldSlot, CX/DX = x/y, BP = draw flags | Out: CF set if nothing is visible; CX/DX = clipped x/y; BobSystem drawW/drawH clipped, clipLeft (+3Ch) / clipTop (+3Ah) = amounts cut, phase (+40h) = (x - bitmap x) & 3, clippedLeft/Right flags | Destroys: AX, ES\nDetails: REP MOVSW of 9 words to +1Eh (0x422-0x428); phase from the unclipped x (0x42D-0x435); with BP bit0 clear it returns at once (CF from the TEST = clear, 0x442-0x448). Clipping: left against max(bitmap x, 0) (0x454-0x47E), right against min(clip right, world width) (0x480-0x499), top against max(bitmap y, 0) (0x49C-0x4D5) and bottom (0x4D7-0x503); with BP bit1 (upside down) the bottom cut is counted in clipTop instead of the top cut (0x4B2/0x4EA). The phase is not recomputed after a left cut. Also the default routine clip callback (0x3D8)."
+        },
+        {
+          "offset": "0x50C",
+          "name": "ComputeDestPlanarAddress",
+          "comment": "ComputeDestPlanarAddress: computes the VRAM address in the world's bitmap where the draw starts.\nIn: BX = BobSystem, DI -> BobWorldSlot, CX/DX = x/y (world), BP = draw flags | Out: BobSystem drawX/drawY = position in the bitmap, dstPitch, dstOff/dstSeg | Destroys: AX, CX, DX\nDetails: x/y minus the bitmap's world position (0x50C-0x515); with BP bit1 y += height (0x518-0x51E); offset = x/4 + y*pitch + the bitmap's draw page (+0Ch), segment = +0Eh (0x523-0x53F); with BP bit1 the pitch is negated so rows go upwards (0x544-0x54A). Renamed from ComputeSourcePlanarAddress: the address is the destination, the source comes from the parameter block."
+        },
+        {
+          "offset": "0x54E",
+          "name": "BlitPlanarRect",
+          "comment": "BlitPlanarRect: copies the snapshotted image to VRAM, either from planar data or from an L2SS sprite.\nIn: BX = BobSystem (filled by SnapshotDrawRect/ComputeDestPlanarAddress) | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: GC: Set/Reset 0, Enable Set/Reset 0, Data Rotate 0, Mode 40h, Bit Mask 0FFh (0x54E-0x563). isSprite (+2Eh) != 0 -> sprite path 0x619. Planar path: source = srcOff + clipLeft + clipTop*srcPitch (0x56E-0x582); for each of 4 planes (CX = 4): Sequencer Map Mask and a destination byte step from PlaneMaskStepTable[phase] (0x5A5-0x5AC), then width/4 bytes per row with REP MOVSB, source row step srcPitch, destination row step dstPitch (0x5B5-0x5D8); the source pointer moves on by srcPlaneSize per plane, renormalising DS when the offset carries (0x5DE-0x5F1). Sprite path (frame: BobSpriteBlitFrame): plane streams from the sprite header +4..+0Ah, rotated for the left cut through PlanePtrRotateTable (0x64A-0x696), per-plane byte counts and skips from the carry tables (0x697-0x710), top rows skipped with SkipSpriteStreamRows (0x713-0x747), destination A000h:dstOff with per-plane masks/offsets from SpritePlaneMaskStepTable (0x748-0x792), then one row routine call per non-empty plane (0x7A8-0x81A). Corrects the earlier header: the table words go to the Sequencer Map Mask (3C4h), not the GC Bit Mask; the segment renormalisation is on the source; there is no latch copy (CPU REP MOVSB); BOBFontDraw and BOBLineDraw have their own writers."
+        },
+        {
+          "offset": "0x8F4",
+          "name": "SpriteRowCopyRoutine",
+          "kind": "entry",
+          "comment": "SpriteRowCopyRoutine: draws one plane of an L2SS sprite (pixels copied unchanged).\nIn: DS:SI -> plane stream, ES:DI -> destination, CX = rows, BX = pixels to skip on the left, DX = bytes per row, BP -> BobSpriteBlitFrame | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: selected when BobSystem.colourAdd is 0 (`mov cx,8F4h` at 0x63A -> frame +0); called once per plane from 0x7C3/0x7E0/0x7FD/0x81A. Decodes the nibble commands (skip / literal run, 0FFh = end) per row, dropping BX pixels on the left and stopping after DX bytes, then steps DI by the frame pitch (0x986)."
+        },
+        {
+          "offset": "0xABB",
+          "name": "SpriteRowCopyRoutineAlt",
+          "kind": "entry",
+          "comment": "SpriteRowCopyRoutineAlt: as SpriteRowCopyRoutine, but adds a colour offset to every pixel.\nIn: as SpriteRowCopyRoutine | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: chosen when BobSystem.colourAdd != 0 (0x640-0x647); literal pixels are written one at a time with `add al,[bp+2]` (frame colourAdd, e.g. 0xB11, 0xB50). GAL.RKO sets it per BOB (GalOpFFF_SetBobRowCopyMode -> GalBob.rowCopyAlt)."
+        },
+        {
+          "offset": "0xCEA",
+          "name": "BOBFontDraw",
+          "comment": "BOBFontDraw (export): draws a string with a BOB font into a world, with printf-style formatting.\nIn: BX = BOB system, AX = font handle, CX = world handle, DS:SI -> 12-byte params {+0 glyph routine override (non-zero = draw each glyph with that BOBRoutine handle, routine 0x1101), +2 x, +4 y, +6 colour (-> [BX+6Eh]), +8 far string}, BP -> argument words for '%' codes | Out: pen in [BX+58h]/[BX+5Ah] | Destroys: AX, CX, DX, SI, DI, BP, ES\nDetails: per character (LODSB loop): 0 = end; 0Dh ignored; 0Ah = FontNewLine; '%' = format: d (EmitDecimalDigit16), x (HexNibbleToAscii), s (far string), c, ld/lx (32-bit, EmitDecimalDigit32), with optional '0' fill and width digits, each consuming the next words at BP (0xDA6-...); '\\' escapes: \\n newline, \\t advance to the next 64-pixel tab stop (0x1034-0x1078); any other character = DrawOneGlyph. Corrects the earlier header (0Dh is skipped, not a carriage return; the '%' and '\\' handlers are now traced). Callers outside: TEXT.RKO PrintText, GAL.RKO FlushTextLine (which passes VM slot arrays as BP)."
+        },
+        {
+          "offset": "0xEC5",
+          "name": "HexNibbleToAscii",
+          "comment": "HexNibbleToAscii: stores AL (0-15) as an ASCII hex digit.\nIn: AL = nibble, ES:DI -> output | Out: DI+1 | Destroys: AL\nDetails: AL += '0', +7 more if above '9' (0xEC5-0xECB), STOSB. Used by BOBFontDraw's %x/%lx formatting (0xEE4-0xEF6)."
+        },
+        {
+          "offset": "0xF0D",
+          "name": "EmitDecimalDigit16",
+          "comment": "EmitDecimalDigit16: emits one decimal digit of DX by repeated subtraction of the power of ten BX.\nIn: DX = value, BX = power of ten, CH = leading-zero/width state, ES:DI -> output | Out: DX = remainder, DI advanced (or BP = DI marks the first digit) | Destroys: AL, CL\nDetails: counts subtractions in CL (0xF0D-0xF17); a zero digit is suppressed while CH = 0 (0xF1B-0xF21), otherwise CH is decremented and the digit stored as ASCII (0xF23-0xF2C). Used by %d (0xF6B-0xFCE, BX = 10000, 1000, 100, 10, 1)."
+        },
+        {
+          "offset": "0xFE2",
+          "name": "EmitDecimalDigit32",
+          "comment": "EmitDecimalDigit32: 32-bit variant of EmitDecimalDigit16 for %ld.\nIn: AX:DX = value, BX:BP = power of ten, CH = leading-zero state, ES:DI -> output | Out: AX:DX = remainder, DI advanced | Destroys: CL\nDetails: SUB/SBB loop counting in CL (0xFE2-0xFEA), restore (0xFEC-0xFF0), digit emitted unless leading zero (0xFF3-0x1001)."
+        },
+        {
+          "offset": "0x107B",
+          "name": "DrawOneGlyph",
+          "comment": "DrawOneGlyph: draws one character at the font pen and advances the pen.\nIn: AL = character, DI -> font slot, BX = BOB system (pen at [BX+58h]/[BX+5Ah]) | Out: pen advanced | Destroys: AX, CX (+ glyph routine)\nDetails: if the font has a remap table (segment [DI+10h] != 0) AL is translated with XLAT through [DI+0Eh] (0x107B-0x108B); glyph address = AL*glyph size [DI+16h] + glyph data offset [DI+0Ah] -> [DI+26h] (0x1094-0x109E); CALL the routine at [BX+86h] (0x10A1-0x10A5). Then the pen x moves by the fixed width [DI] or, for proportional fonts (flags bit1), by the width table byte (0x10D5-0x10E5); if x passes the right limit [BX+5Eh] it falls into FontNewLine (0x10BD-0x10C0)."
+        },
+        {
+          "offset": "0x10C2",
+          "name": "FontNewLine",
+          "comment": "FontNewLine: moves the font pen to the start of the next line.\nIn: DI -> font slot, BX = BOB system | Out: [BX+58h] = left margin [BX+60h], [BX+5Ah] += height [DI+2] + line spacing [DI+6] | Destroys: AX\nDetails: 0x10C2-0x10D4. Reached by fall-through from DrawOneGlyph's wrap check and called for LF / '\\n' in BOBFontDraw."
+        },
+        {
+          "offset": "0x10EC",
+          "name": "GlyphDrawRoutineDefault",
+          "kind": "entry",
+          "comment": "GlyphDrawRoutineDefault: draws one glyph with BOBDraw (planar glyph data).\nIn: DI -> BobFontSlot (glyphPtr set), BX = BobSystem | Out: - | Destroys: AX, CX, DX, SI, BP (+ BOBDraw)\nDetails: SI = the font's embedded BobDrawParams (DI+1Ch), AX = fontWorld, CX/DX = pen, BP = 1 (clip), far call to BOBDraw in this module (0x10EC-0x10FB). Stored in the font's glyphRoutine for types other than 1/0FFh (0x397) and copied to BobSystem.glyphRoutine by BOBFontDraw (0xCF0-0xCF3)."
+        },
+        {
+          "offset": "0x1101",
+          "name": "GlyphDrawRoutineOverride",
+          "kind": "entry",
+          "comment": "GlyphDrawRoutineOverride: draws one glyph through a BOBRoutine object.\nIn: DI -> BobFontSlot, BX = BobSystem | Out: - | Destroys: AX, CX, DX, SI, DI, BP (+ callbacks)\nDetails: as GlyphDrawRoutineDefault but DI = glyphRoutineArg (the routine handle from BobFontDrawParams +0) and a far call to BOBRoutineDraw (0x1101-0x1114). BOBFontDraw selects it when that handle is non-zero (0xCFC-0xD03)."
+        },
+        {
+          "offset": "0x111A",
+          "name": "GlyphDrawRoutineType1",
+          "kind": "entry",
+          "comment": "GlyphDrawRoutineType1: draws a 1-byte-per-pixel glyph opaquely in two colours.\nIn: DI -> BobFontSlot (glyphPtr set), BX = BobSystem | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES, DS (restored)\nDetails: chosen for font type 1 (`mov ax,111Ah`, 0x3A0) and called through BobSystem.glyphRoutine by DrawOneGlyph. SetupGlyphBlit (0x111B) leaves BP = BobSystem and BX = the GlyphPlaneMaskStepTable entry; per plane (0x111E-0x1256): Map Mask from the table, then rows of glyphBytes bytes where 0 writes the low byte of textColour and non-zero the high byte (0x114B-0x115E). Original bug: SetupGlyphBlit's CF (glyph fully clipped) is not tested - on that path BX/BP are not set up and the routine draws with garbage table pointers."
+        },
+        {
+          "offset": "0x1258",
+          "name": "GlyphDrawRoutineTypeFF",
+          "kind": "entry",
+          "comment": "GlyphDrawRoutineTypeFF: draws a 1-byte-per-pixel glyph transparently, tinted.\nIn: as GlyphDrawRoutineType1 | Out: - | Destroys: as GlyphDrawRoutineType1\nDetails: chosen for font type 0FFh (`mov ax,1258h`, 0x3AC); same plane loop as Type1 after SetupGlyphBlit (0x1259), but 0 pixels are skipped (INC DI) and other pixels are written as pixel + low byte of textColour (0x1289-0x129A). Same unchecked-CF bug as Type1."
+        },
+        {
+          "offset": "0x138E",
+          "name": "SetupGlyphBlit",
+          "comment": "SetupGlyphBlit: clips the current glyph and prepares its VRAM destination and per-plane sources.\nIn: DI -> BobFontSlot, BX = BobSystem | Out: CF set (and nothing else set up) if invisible; else DI = destination offset, ES = destination segment, CL = rows, glyphPlane0-3 / glyphBytes0-3 set, DS = glyph segment, BP = BobSystem, BX -> GlyphPlaneMaskStepTable entry, GC programmed | Destroys: AX, CX, DX, SI\nDetails: ClipGlyphRect (0x138E); phase = (x - clip left) & 3 -> +40h (0x1398-0x13A0); destination = (y - clip top)*pitch + (x - clip left)/4 + base (0x13A3-0x13B4). Unclipped glyphs: plane sources = glyphPtr + k*planeBytes (0x1484-0x14A5); clipped ones advance the source by the cut and rotate the plane pointers through GlyphPlanePtrRotateTable (0x13C3-0x1422) - using (glyphCutL - clip left) and (glyphCutT - clip top), i.e. a cut amount minus a coordinate, which only works when the clip window starts at 0 (likely an original slip, unverified at runtime). Per-plane byte counts from GlyphPlaneCarryTable (0x142D-0x145A); then BX/BP are exchanged and the GC set to Mode 40h etc. (0x145D-0x1482)."
+        },
+        {
+          "offset": "0x1538",
+          "name": "ClipGlyphRect",
+          "comment": "ClipGlyphRect: clips a glyph rectangle at the pen to the world's clip window.\nIn: BX = BobSystem, DI -> BobFontSlot | Out: CF set if nothing is visible; CX/DX = clipped left/top, AX/BP = clipped width/height; glyphCutL/glyphCutT (+6Ah/+6Ch) = pixels cut on the left/top | Destroys: SI\nDetails: rectangle = pen (+58h/+5Ah) + glyph size (font +1Ch/+1Eh) (0x1539-0x154F); compared with glyphClipL/R/T/B (+62h..+68h) (0x1551-0x1586); CF if the width or height ends up <= 0 (0x1589-0x1593). Caller: SetupGlyphBlit. Corrects the earlier header, which gave AX/BP as right/bottom."
+        },
+        {
+          "offset": "0x159C",
+          "name": "BOBLineDraw",
+          "comment": "BOBLineDraw (export): draws a line, a polyline or a filled polygon into a world.\nIn: BX = BobSystem, AX = world handle, DS:SI -> BobLineParams (single line) or BobPolyParams (BP bit1/bit2), BP = mode flags; polygon: DI -> span table (4 bytes per bitmap row) | Out: - | Destroys: AX, CX, DX, SI, DI, BP, ES\nDetails: BP bit2 = filled polygon (0x1E5A: InitSpanTable, ClipLineToWorld + TracePolygonEdgeToSpanTable per edge, FillPolygonSpans only if an edge was traced), bit1 = polyline (0x1DB9: clip + DrawLineBresenham per segment), else one segment: ClipLineToWorld (0x15BB), pitch/base/segment cached from the bitmap record (0x15CE-0x15E0), GC Set/Reset 0, Enable Set/Reset 0, Mode 40h, Data Rotate = rasterOp (0x15E2-0x15F6) and DrawLineBresenham (0x15F9). BP & 1800h >> 8 is stored in rasterOp (+0DEh, 0x15A5-0x15AB): 00/08h/10h/18h = replace/AND/OR/XOR (the polygon path does not set it and uses the previous value). Lines are always drawn with the value 0Fh (PlotLinePixel); only polygons use the colour. No other module imports BOBLineDraw (no relocation to it anywhere), so the line/polygon code is unused by the shipped game."
+        },
+        {
+          "offset": "0x15FD",
+          "name": "ClipLineToWorld",
+          "comment": "ClipLineToWorld: Cohen-Sutherland clipping of a line segment against the world's clip window.\nIn: SI -> line params (+2 x0, +4 y0, +6 x1, +8 y1), BX = BOB system | Out: CF set if the line is entirely outside; otherwise clipped endpoints | Destroys: AX, CX, DX, BP\nDetails: copies the endpoints to [BX+0B2h..0B8h] (0x15FD-0x1615), computes 4-bit outcodes (1 left of [DI+6], 2 above [DI+8], 4 right of [DI+0Ah], 8 below [DI+0Ch] - the world slot's clip window) for both endpoints (0x161D-0x1644) and intersects with the window edges until both are inside or they share an outside bit. Callers: BOBLineDraw (0x15BB), polyline (0x1E30) and polygon (0x1EBA) paths."
+        },
+        {
+          "offset": "0x17C7",
+          "name": "DrawLineBresenham",
+          "comment": "DrawLineBresenham: plots a clipped line into planar VRAM with Bresenham stepping.\nIn: clipped endpoints from ClipLineToWorld, BX = BOB system (pitch [BX+3Eh], base, segment), VGA GC already programmed by BOBLineDraw | Out: - | Destroys: AX, CX, DX, SI, DI, BP\nDetails: chooses x- or y-major stepping and writes one pixel per step with the Map Mask set to the plane of x & 3. Callers: BOBLineDraw (0x15F9) and the polyline path (0x1E46)."
+        },
+        {
+          "offset": "0x1D7F",
+          "name": "PlotLinePixel",
+          "comment": "PlotLinePixel: writes one line pixel.\nIn: CX/DX = x/y (swapped first when lineSwapXY is set), BX = BobSystem, ES = destination segment | Out: - | Destroys: AX, DX, DI, BP\nDetails: DI = y*dstPitch + x/4 + srcOff (the base BOBLineDraw caches in +28h) (0x1D88-0x1D97), Map Mask = PixelPlaneMaskTable[x & 3] (0x1D9A-0x1DAC), then `mov al,[bx+40h]` followed by `mov byte ptr es:[di],0Fh` (0x1DAD-0x1DB0): the loaded colour is never used and every line pixel is written as 0Fh (combined with the latches by the raster op). Original bug or leftover; the polyline path stores its colour byte in +40h for nothing."
+        },
+        {
+          "offset": "0x1F03",
+          "name": "TracePolygonEdgeToSpanTable",
+          "comment": "TracePolygonEdgeToSpanTable: walks one polygon edge and records per-row min/max x in the span table.\nIn: BX = BOB system: edge endpoints at [BX+9Ch]/[BX+9Eh] and [BX+0A0h]/[BX+0A2h] (x,y), span table at [BX+0C4h] | Out: span table and polygon y range [BX+0C6h] (min) / [BX+0C8h] (max) updated | Destroys: AX, CX, DX, BP (BX, SI, DI saved)\nDetails: first widens the y range with both endpoints' y (0x1F1A-0x1F42), then steps along the edge updating the 4-byte span entries. Called from BOBLineDraw's filled-polygon path (0x1EFF)."
+        },
+        {
+          "offset": "0x2090",
+          "name": "InitSpanTable",
+          "comment": "InitSpanTable: resets the polygon span table before a filled polygon.\nIn: DI -> world slot, BX = BOB system | Out: span table [BX+0C4h] = height entries of (0, bitmap width); [BX+0CEh] = width | Destroys: AX, CX, DX, BP, ES\nDetails: width/height from the world's bitmap slot ([DI+4] -> [0], [2]) (0x2091-0x2098); loop of two STOSW per row (0x20A5-0x20AB) so the first edge always narrows each entry. Caller: BOBLineDraw polygon path (0x1E61)."
+        },
+        {
+          "offset": "0x20AF",
+          "name": "FillPolygonSpans",
+          "comment": "FillPolygonSpans: fills rows CX..DX of the span table into VRAM.\nIn: CX = first row, DX = last row, DI -> bitmap slot, BX = BOB system | Out: - | Destroys: AX, CX, DX, SI, BP\nDetails: rejects DX beyond the bitmap height (0x20AF-0x20B2); pitch [DI+10h] -> [BX+3Eh]; SI = span entry of row CX (4 bytes each); GC: OUT 3CEh 0000h, 0001h (Set/Reset and Enable Set/Reset 0), 03h with AH = raster op [BX+0DEh], 4005h and Map Mask all planes (0x20D1-0x20ED), then per row fills from left to right with edge masks from SpanLeftEdgeMaskTable/SpanRightEdgeMaskTable. Caller: BOBLineDraw polygon path."
+        },
+        {
+          "offset": "0x2192",
+          "name": "BOBBitmapSwap",
+          "kind": "entry",
+          "comment": "BOBBitmapSwap (export): exchanges a two-page bitmap's draw and show pages.\nIn: BX = BobSystem, AX = bitmap handle | Out: AX = new show-page offset (when swapped) | Destroys: AX, DI\nDetails: SlotAddressFromIndex (0x2192); only when flags bit0 is set, +0Ah<->+0Eh and +8<->+0Ch (0x2195-0x21AB). GAL.RKO calls it at each page flip. (The stale Ghidra boundary at 0x2193 is suppressed.)"
+        },
+        {
+          "offset": "0x21AF",
+          "name": "BOBBitmapMove",
+          "comment": "BOBBitmapMove (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x21B0",
+          "name": "BOBBitmapClear",
+          "comment": "BOBBitmapClear (export): does nothing (RETF).\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x21B1",
+          "name": "BOBBitmapCopy",
+          "comment": "BOBBitmapCopy (export): copies a rectangle between two planar bitmaps using the VGA latches.\nIn: BX = BobSystem, AX = source bitmap handle, CX = destination bitmap handle, DS:SI -> BobCopyParams {srcX, srcY, dstX, dstY, width, height, +0Ch far unused} | Out: - | Destroys: AX, CX, DX, SI, DI, BP, ES, DS\nDetails: pushes the 8 parameter words (0x21B1-0x21C5) and works on them as a frame; clips x against both bitmaps (negative starts, widths, 0x21D7-0x22DA) and y the same way (0x22DD-0x23E2); source and destination draw-page addresses as normalised far pointers (20-bit y*pitch + x/4, 0x23E7-0x2454) into BobSystem +28h/+2Ah and +2Ch/+2Eh; if the destination rows overlap the source rows from below, copies bottom-up with negated pitches (0x248B-0x24B7). Graphics Mode 41h (write mode 1 = latch copy) and Map Mask 0Fh (0x24BA-0x24C7), then width/4 bytes per row with REP MOVSB (0x24D7-0x24E6). DS is left as the source segment. Used by GAL.RKO CopyBackgroundRect."
+        }
+      ],
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "bytes",
+          "length": 6,
+          "name": "BOBSModuleTag",
+          "comment": "ASCII \"BOBS\" + 00h 01h before the first export (BOBInit at 0x6). No instruction or relocation references offsets 0-5, and no other .RKO code blob starts with such a tag; it is not code (nothing branches here). Probably a module signature/version word (1) left by the author; semantics unconfirmed."
+        },
+        {
+          "offset": "0x5FD",
+          "type": "words",
+          "count": 14,
+          "name": "PlaneMaskStepTable",
+          "comment": "Read by BlitPlanarRect: SI = 5FDh + 4*phase (phase = [bx+40h] = (x - clipX) & 3, 0x42D-0x435 / 0x585-0x58C), then 4 iterations of `mov ax,cs:[si]; out 3C4h,ax` (Sequencer Map Mask 02h with plane bit 1/2/4/8) and `add di,cs:[si+2]` (destination byte step when wrapping from plane 3 to plane 0), `add si,4` (0x5F6). Max phase 3 + 4 entries = 7 two-word entries = 28 bytes, exactly up to loc_619."
+        },
+        {
+          "offset": "0x854",
+          "type": "words",
+          "count": 16,
+          "name": "PlanePtrRotateTable",
+          "comment": "4 entries x 4 words of BP-relative stack offsets, indexed by bx = 8*(([bp+32h]) & 3) at 0x656-0x675; when bx != 0 the four words are added successively to BP (0x67A-0x692) to store the four L2SS plane-stream pointers in rotated order. Entry 0 (2Ah,-2,-2,-2) reproduces the unrotated stores of the bx = 0 path (0x666-0x66F: [bp+2Ah],[28h],[26h],[24h])."
+        },
+        {
+          "offset": "0x874",
+          "type": "words",
+          "count": 16,
+          "name": "PlaneCarryTableUnused",
+          "comment": "4 entries x 4 words of 0/1/-1 carries, same shape as the tables at 0x894/0x8B4. Its address is computed at 0x6A6 (`add bx,874h`) but BX is popped at 0x6B6 before any read, so no code dereferences it; declared as data because it sits between two tables of the identical layout and is not reachable as code."
+        },
+        {
+          "offset": "0x894",
+          "type": "words",
+          "count": 16,
+          "name": "PlaneByteCarryTable",
+          "comment": "Indexed by bx = 8*(([bp+36h]) & 3) + 894h (0x6DC-0x6E8); its four words are accumulated into CX to give each plane's starting byte count/offset (0x6EC-0x70D). Bound: index & 3, 4 entries x 8 bytes."
+        },
+        {
+          "offset": "0x8B4",
+          "type": "words",
+          "count": 16,
+          "name": "PlaneSkipCarryTable",
+          "comment": "Indexed by bx = 8*(([bp+32h]) & 3) + 8B4h (0x6BB); its four words are accumulated into AX (0x6BF-0x6D7) for the per-plane values stored at [bp+1Ah..14h]. Bound: index & 3, 4 entries x 8 bytes."
+        },
+        {
+          "offset": "0x8D4",
+          "type": "words",
+          "count": 16,
+          "name": "SpritePlaneMaskStepTable",
+          "comment": "Same {Map Mask word, destination step} pairs as PlaneMaskStepTable, read with a sliding window: bx = 4*(([bp+38h]) & 3) + 8D4h (0x750-0x75A), then 4 pairs at cs:[bx..bx+0Eh] (0x75E-0x78B). Max reach is 0x8EF; the 8th pair (0x8F0, Map Mask 8 / step 0) is never read but completes the pattern and is not code (SpriteRowCopyRoutine starts at 0x8F4)."
+        },
+        {
+          "offset": "0xCE9",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignBOBFontDraw",
+          "comment": "Single 00 byte after `jmp short loc_CC6` (0xCE7) and before the BOBFontDraw export at 0xCEA (even). Unreferenced; probably alignment filler (the following export starts on an even offset), though other exports in this module are not aligned."
+        },
+        {
+          "offset": "0x14BC",
+          "type": "words",
+          "count": 14,
+          "name": "GlyphPlaneMaskStepTable",
+          "comment": "Same {Map Mask word, destination step} pairs as PlaneMaskStepTable. Address = 14BCh + 4*[bx+40h] (phase, (x - clipX) & 3 as set at 0x42D-0x435), computed at 0x145D-0x1468 and handed over in BX (`xchg bp,bx`); the glyph routines then read cs:[bx] / cs:[bx+2] per plane (e.g. 0x1121/0x1125, 0x116F/0x1173, 0x11BD/0x11C1, 0x120B/0x120F). Phase 3 + 4 pairs = 7 pairs = 28 bytes, up to 0x14D8."
+        },
+        {
+          "offset": "0x14D8",
+          "type": "words",
+          "count": 32,
+          "name": "GlyphPlanePtrRotateTable",
+          "comment": "4 entries x 8 words, indexed bp = 16*((([bx+6Ah]) - [bx+62h]) & 3) + 14D8h (0x13C3-0x13EF); each entry is 4 {destination field offset (70h/72h/74h/76h), carry} pairs read at cs:[bp+0..0Eh] (0x13F3-0x141E) to store the four plane pointers in rotated order. Ends at 0x1518 (index & 3)."
+        },
+        {
+          "offset": "0x1518",
+          "type": "words",
+          "count": 16,
+          "name": "GlyphPlaneCarryTable",
+          "comment": "4 entries x 4 words of 0/1/-1 carries, indexed si = 8*(ax & 3) + 1518h for ax & 3 != 0 (0x142D-0x143A), accumulated into [bx+78h..7Eh] (0x1442-0x145A). Entry 0 (zeros) is skipped by the je at 0x1432 but completes the 4-entry layout; ends at 0x1538 where code resumes."
+        },
+        {
+          "offset": "0x159B",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignBOBLineDraw",
+          "comment": "Single 00 byte after a `ret` (0x159A) and before the BOBLineDraw export at 0x159C (even). Unreferenced; probably alignment filler (the following export starts on an even offset), though other exports in this module are not aligned."
+        },
+        {
+          "offset": "0x1D77",
+          "type": "bytes",
+          "length": 8,
+          "name": "BitMaskTableUnused",
+          "comment": "Bytes 80h,40h,...,01h (one bit per pixel, MSB first) between the `ret` at 0x1D76 and the plot routine sub_1D7F; not reachable as code and no instruction references 1D77h-1D7Eh. Probably a leftover 1bpp bit-mask table from an earlier (non-planar) line plotter; unreferenced."
+        },
+        {
+          "offset": "0x1DB5",
+          "type": "bytes",
+          "length": 4,
+          "name": "PixelPlaneMaskTable",
+          "comment": "Map Mask bits 1/2/4/8 for a single pixel: bp = (x & 3) + 1DB5h, `mov ah,cs:[bp]` then OUT 3C4h index 2 (0x1D9A-0x1DAC, the line drawer's plot routine at 0x1D7F)."
+        },
+        {
+          "offset": "0x2189",
+          "type": "bytes",
+          "length": 4,
+          "name": "SpanLeftEdgeMaskTable",
+          "comment": "Map Mask for a horizontal span's first byte: bp = start x & 3 (0x211F), `add bp,2189h; mov ah,cs:[bp]` (0x2134-0x2138, also ANDed with the right mask at 0x216E-0x2175 for single-byte spans). Values 0F/0E/0C/08."
+        },
+        {
+          "offset": "0x218D",
+          "type": "bytes",
+          "length": 4,
+          "name": "SpanRightEdgeMaskTable",
+          "comment": "Map Mask for a span's last byte: bx = end x & 3 (0x2122), `add bx,218Dh; mov ah,cs:[bx]` (0x2159-0x215D, 0x216A-0x2172). Values 00/01/03/07."
+        },
+        {
+          "offset": "0x2191",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignBOBBitmapSwap",
+          "comment": "Single 00 byte between SpanRightEdgeMaskTable and the BOBBitmapSwap export at 0x2192; unreferenced probably alignment filler for the export."
+        }
+      ],
+      "labels": [
+        {
+          "offset": "0x2E9",
+          "name": "LoadRoutineCallbacks"
+        },
+        {
+          "offset": "0x3B3",
+          "name": "AllocFontHandle"
+        },
+        {
+          "offset": "0x3C7",
+          "name": "FontSlotAddressFromIndex"
+        },
+        {
+          "offset": "0x825",
+          "name": "SkipSpriteStreamRows"
+        },
+        {
+          "offset": "0x107B",
+          "name": "DrawOneGlyph"
+        },
+        {
+          "offset": "0x138E",
+          "name": "SetupGlyphBlit"
+        },
+        {
+          "offset": "0x1D7F",
+          "name": "PlotLinePixel"
+        },
+        {
+          "offset": "0x2108",
+          "name": "FillSpanRow"
+        }
+      ],
+      "comments": [
+        {
+          "offset": "0x2E9",
+          "text": "LoadRoutineCallbacks: AX = routine handle; copies the routine pool's 12-byte record (3 far pointers, slot = [bx+6] + 12*(handle & 0FFFh)) into the BOB's callback slots [bx+4Ch..57h] for BOBRoutineDraw."
+        },
+        {
+          "offset": "0x3B3",
+          "text": "AllocFontHandle: same pool pattern as AllocHandleFromPool/AllocRoutineHandle - counter [bx+10h] vs capacity [bx+18h], handle tagged with 1000h."
+        },
+        {
+          "offset": "0x3C7",
+          "text": "FontSlotAddressFromIndex: DI = [bx+8] + 2Eh*(handle & 0FFFh) (46-byte font records)."
+        },
+        {
+          "offset": "0x825",
+          "text": "SkipSpriteStreamRows: advances SI over CX rows of one L2SS plane stream (FFh = end; per byte, upper nibble then lower nibble are skip/run counts, bit 3 marking a non-data command) - used to clip off the top rows before blitting."
+        },
+        {
+          "offset": "0x1D7F",
+          "text": "PlotLinePixel: BOBLineDraw's plot primitive - optional x/y swap ([bx+0AFh]), DI = y*pitch + x/4 + base, Map Mask from PixelPlaneMaskTable[x & 3]."
+        },
+        {
+          "offset": "0x2108",
+          "text": "FillSpanRow: fills one horizontal span [x0, x1) with colour [si+0D0h] - masked first byte (SpanLeftEdgeMaskTable), full 0Fh middle bytes via REP STOSB, masked last byte (SpanRightEdgeMaskTable)."
+        }
+      ],
+      "suppress": [
+        "0x2193"
+      ],
+      "structRefs": [
+        {
+          "from": "0x6",
+          "to": "0x7E",
+          "reg": "si",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x7F",
+          "to": "0xE0",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0xE1",
+          "to": "0x124",
+          "reg": "si",
+          "struct": "BobBitmapParams"
+        },
+        {
+          "from": "0x11C",
+          "to": "0x124",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x125",
+          "to": "0x197",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x198",
+          "to": "0x1E5",
+          "reg": "si",
+          "struct": "BobWorldParams"
+        },
+        {
+          "from": "0x1B0",
+          "to": "0x1E3",
+          "reg": "bx",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x1E6",
+          "to": "0x1F5",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1F7",
+          "to": "0x243",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x244",
+          "to": "0x291",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x2C5",
+          "to": "0x41A",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x35C",
+          "to": "0x3B2",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x41B",
+          "to": "0x54D",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x42D",
+          "to": "0x50B",
+          "reg": "si",
+          "struct": "BobDrawParams"
+        },
+        {
+          "from": "0x41B",
+          "to": "0x523",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x524",
+          "to": "0x541",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x54E",
+          "to": "0x59C",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x59D",
+          "to": "0x5C3",
+          "reg": "bp",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x5DA",
+          "to": "0x5FB",
+          "reg": "bp",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x619",
+          "to": "0x634",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x638",
+          "to": "0x673",
+          "reg": "bp",
+          "struct": "BobSpriteBlitFrame"
+        },
+        {
+          "from": "0x697",
+          "to": "0x824",
+          "reg": "bp",
+          "struct": "BobSpriteBlitFrame"
+        },
+        {
+          "from": "0x8F4",
+          "to": "0xCE8",
+          "reg": "bp",
+          "struct": "BobSpriteBlitFrame"
+        },
+        {
+          "from": "0xCEA",
+          "to": "0x10D6",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0xCED",
+          "to": "0xD1B",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0xD1C",
+          "to": "0xD36",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0xD37",
+          "to": "0xD4B",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0xD4C",
+          "to": "0x10D7",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x10D8",
+          "to": "0x10EA",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x10EC",
+          "to": "0x1119",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x10EC",
+          "to": "0x110D",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x112C",
+          "to": "0x1257",
+          "reg": "bp",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x126A",
+          "to": "0x138D",
+          "reg": "bp",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x138E",
+          "to": "0x1467",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x138E",
+          "to": "0x1429",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x1484",
+          "to": "0x14A8",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x146A",
+          "to": "0x146A",
+          "reg": "bp",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1484",
+          "to": "0x14BA",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1538",
+          "to": "0x15FC",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1538",
+          "to": "0x154A",
+          "reg": "di",
+          "struct": "BobFontSlot"
+        },
+        {
+          "from": "0x15B8",
+          "to": "0x15CE",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x15CF",
+          "to": "0x15DD",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x15FD",
+          "to": "0x1615",
+          "reg": "si",
+          "struct": "BobLineParams"
+        },
+        {
+          "from": "0x15FD",
+          "to": "0x17C6",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x15FD",
+          "to": "0x1DB4",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1DB9",
+          "to": "0x1F45",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x1DB9",
+          "to": "0x1DBE",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x1DBF",
+          "to": "0x1DD0",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x1DEF",
+          "to": "0x1E59",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x1DD3",
+          "to": "0x1E01",
+          "reg": "si",
+          "struct": "BobPolyParams"
+        },
+        {
+          "from": "0x1E5E",
+          "to": "0x1EF4",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x1E73",
+          "to": "0x1E8B",
+          "reg": "si",
+          "struct": "BobPolyParams"
+        },
+        {
+          "from": "0x2090",
+          "to": "0x2091",
+          "reg": "di",
+          "struct": "BobWorldSlot"
+        },
+        {
+          "from": "0x2092",
+          "to": "0x209E",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x2090",
+          "to": "0x2105",
+          "reg": "bx",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x20AF",
+          "to": "0x20F1",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x210F",
+          "to": "0x2183",
+          "reg": "si",
+          "struct": "BobSystem"
+        },
+        {
+          "from": "0x2195",
+          "to": "0x21AE",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x21B1",
+          "to": "0x21C5",
+          "reg": "si",
+          "struct": "BobCopyParams"
+        },
+        {
+          "from": "0x226B",
+          "to": "0x2475",
+          "reg": "si",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x226B",
+          "to": "0x2475",
+          "reg": "di",
+          "struct": "BobBitmapSlot"
+        },
+        {
+          "from": "0x21C9",
+          "to": "0x24D4",
+          "reg": "bx",
+          "struct": "BobSystem"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,162 @@
+{
+  "comment": "Kernel (L2.EXE), AUTORUN.RKO and LOAD.RKO structures. Rendered into asm/structs.inc with docs/asm/structs.json; format in docs/asm/README.md. Evidence offsets are image offsets for L2.EXE and code-blob offsets for LOAD.RKO.",
+  "structs": {
+    "ModuleRecord": {
+      "size": "0x08",
+      "comment": "L2.EXE ModuleRecords (DS:0B0Bh, 8*ModuleCount; record 0 = the kernel). Pending-fixup list of one bound module: AddPendingFixup 0x1216-0x127C, BindModule_ResolveImportChains 0x104B, BindModule_AllocModuleRecord 0xD29.",
+      "fields": [
+        { "name": "pendingCount", "offset": "0x00", "type": "word", "comment": "pending fixups added (`inc word ptr [bx]` 0x127C; 0 when a chain starts 0x1227); never read" },
+        { "name": "chainHead", "offset": "0x02", "type": "word", "comment": "pool offset of the first PendingFixup (0 = none); walked by ResolveImportChains 0x104B" },
+        { "name": "chainTail", "offset": "0x04", "type": "word", "comment": "pool offset of the last PendingFixup (append point, 0x122D-0x1233)" },
+        { "name": "nameId", "offset": "0x06", "type": "word", "comment": "module file-name id, written 0xD29 then wiped by the record zero-fill 0xD30-0xD35 (original bug); never read" }
+      ]
+    },
+    "PublicRecord": {
+      "size": "0x08",
+      "comment": "L2.EXE publics table entry (heap block PublicsTableHandle, up to 200h records). Written by InitKernel 0xC9C-0xCAC and BindModule_RegisterExports 0xE07-0xE2C; searched by ResolvePublicAddress 0x13C3; CallPublic/Cmd_Call/GAL call through `call dword ptr es:[di]`, so the first dword is the far address.",
+      "fields": [
+        { "name": "addrOff", "offset": "0x00", "type": "word", "comment": "offset of the public (shared exports: chunk offset + SharedWriteOffset, 0xE1E)" },
+        { "name": "addrSeg", "offset": "0x02", "type": "word", "comment": "segment: module code segment for code exports, SharedSegment for data exports (0xE0F-0xE22)" },
+        { "name": "nameId", "offset": "0x04", "type": "word", "comment": "id in the global name pool (InternNameGetId)" },
+        { "name": "moduleNum", "offset": "0x06", "type": "byte", "comment": "ModuleCount at registration (0 = kernel, 0xCAC/0xE2C); printed by lpublics" }
+      ]
+    },
+    "PendingFixup": {
+      "size": "0x0C",
+      "comment": "L2.EXE pending-fixup slot (heap block PendingFixupsHandle, 200h slots from pool offset 1 so offset 0 is a null link). Filled by AddPendingFixup 0x1201-0x1275, patched by ResolvePendingFixup 0x1067-0x10D4, aimed at the trap by PointFixupAtUnresolvedTrap 0x10F7-0x113F.",
+      "fields": [
+        { "name": "next", "offset": "0x00", "type": "word", "comment": "pool offset of the next slot of the same module (0 = end, 0x1263/0x1230/0x1058)" },
+        { "name": "targetOff", "offset": "0x02", "type": "word", "comment": "offset of the patched word/byte (NameReloc target, 0x1253)" },
+        { "name": "targetSeg", "offset": "0x04", "type": "word", "comment": "RelocTargetSegment at the time (0x125A)" },
+        { "name": "addend", "offset": "0x06", "type": "word", "comment": "original word at the target, saved before the trap overwrote it (0x1270-0x1275)" },
+        { "name": "nameId", "offset": "0x08", "type": "word", "comment": "name id of the import (0x124C), resolved by ResolvePublicAddress (0x106F)" },
+        { "name": "state", "offset": "0x0A", "type": "byte", "comment": "0 free, FFh pending, 80h resolved (0x1201, 0x125E, 0x10D4)" },
+        { "name": "relocType", "offset": "0x0B", "type": "byte", "comment": "high byte of the NameReloc type word: 40h segment, 80h offset add, 20h absolute (not self-relative) (0x1239, 0x107C)" }
+      ]
+    },
+    "KernelCommand": {
+      "size": "0x10",
+      "comment": "L2.EXE console command table (KernelCommandTable at 0x3AB; module tables passed to AddCmndTable have the same layout). DispatchConsoleCommand 0x350-0x382, AddCmndTable 0x423-0x438.",
+      "fields": [
+        { "name": "next", "offset": "0x00", "type": "far", "comment": "next table in the chain (0:0 = end), recursed into first (0x359), appended to by AddCmndTable (0x42E)" },
+        { "name": "unused", "offset": "0x04", "type": "bytes", "size": 4, "comment": "never read or written by the kernel" },
+        { "name": "names", "offset": "0x08", "type": "far", "comment": "NUL-separated command names, ended by a name starting with 80h (0x36A, 0x373)" },
+        { "name": "handlers", "offset": "0x0C", "type": "far", "comment": "far handler pointers, one per name (0x382-0x398)" }
+      ]
+    },
+    "RkoHeader": {
+      "size": "0x10",
+      "comment": "The 16-byte .RKO header as BindModule_ReadHeaderAndAllocMem reads it into RkoHeaderBuffer (DS:1C1Dh, INT 21h AH=3Fh CX=10h at 0xD58-0xD64); same layout as tools/src/lib/rko.js.",
+      "fields": [
+        { "name": "nameCount", "offset": "0x00", "type": "word", "comment": "name-table entries (ReadNameTable 0xD98)" },
+        { "name": "exportCount", "offset": "0x02", "type": "word", "comment": "RkoExport descriptors (RegisterExports 0xDDF)" },
+        { "name": "sharedSize", "offset": "0x04", "type": "word", "comment": "shared chunk bytes (ReadSharedChunk 0xE97, 0xECB)" },
+        { "name": "sharedNameRelocs", "offset": "0x06", "type": "word", "comment": "RkoNameReloc records for the shared chunk (0xEB5)" },
+        { "name": "sharedSimpleRelocs", "offset": "0x08", "type": "word", "comment": "RkoSimpleReloc records for the shared chunk (0xEC4)" },
+        { "name": "codeSize", "offset": "0x0A", "type": "word", "comment": "private code+data bytes (0xD6D, 0xF05)" },
+        { "name": "codeNameRelocs", "offset": "0x0C", "type": "word", "comment": "RkoNameReloc records for the code blob (0xF1F)" },
+        { "name": "codeSimpleRelocs", "offset": "0x0E", "type": "word", "comment": "RkoSimpleReloc records for the code blob (0xF30)" }
+      ]
+    },
+    "RkoExport": {
+      "size": "0x04",
+      "comment": "One .RKO export descriptor as BindModule_RegisterExports reads it (4 bytes into ExportDescriptorBuffer DS:1C10h, 0xDE6-0xDF2).",
+      "fields": [
+        { "name": "nameIndex", "offset": "0x00", "type": "byte", "comment": "index into the module's name table (0xDF8)" },
+        { "name": "isCode", "offset": "0x01", "type": "byte", "comment": "nonzero = offset in the code blob (segment = ModuleCodeSegment), 0 = offset in the shared chunk (0xE13-0xE1E)" },
+        { "name": "exportOff", "offset": "0x02", "type": "word", "comment": "offset of the export (0xE0B)" }
+      ]
+    },
+    "RkoSimpleReloc": {
+      "size": "0x03",
+      "comment": "Simple relocation record (3 bytes into SimpleRelocBuffer DS:1C1Ah, ApplySimpleRelocations 0xF3D-0xF72).",
+      "fields": [
+        { "name": "mode", "offset": "0x00", "type": "byte", "comment": "bit 0: word += module's shared-chunk offset; else bit 1 clear: word = SharedSegment; bit 1 set: word = the chunk's own segment" },
+        { "name": "target", "offset": "0x01", "type": "word", "comment": "offset of the word within the chunk being loaded" }
+      ]
+    },
+    "RkoNameReloc": {
+      "size": "0x04",
+      "comment": "Name-based relocation (import) record (4 bytes into NameRelocBuffer DS:1C2Dh, ApplyNameRelocations 0xF86-0x1012, AddPendingFixup 0x1236-0x1253).",
+      "fields": [
+        { "name": "relocType", "offset": "0x00", "type": "word", "comment": "bits 0-12 name-table index (`and ah,1Fh` 0xF98); 4000h store segment, 8000h add offset, neither = byte add; 2000h = absolute (else self-relative: minus target+2)" },
+        { "name": "target", "offset": "0x02", "type": "word", "comment": "offset patched in RelocTargetSegment (no chunk base added)" }
+      ]
+    },
+    "MemBlock": {
+      "size": "0x09",
+      "comment": "L2.EXE memory-manager handle entry (MemBlockTable DS:1D38h, 80h entries; handle BL = index). AllocMem 0x14FF-0x1573, GetMemPointer 0x15D2-0x1607, FreeMem 0x1691-0x17C4, FindFreeMemBlockSlot 0x158C, ShutdownMemory 0x149C-0x14A2.",
+      "fields": [
+        { "name": "kind", "offset": "0x00", "type": "byte", "comment": "0 free, 2 DOS block, 8 EMS block (0x151F/0x1573/0x1698)" },
+        { "name": "addrLo", "offset": "0x01", "type": "word", "comment": "EMS: low word of the linear offset in the EMS pool; DOS: offset, always 0 (`les di,[si+1]` 0x15D2)" },
+        { "name": "addrHi", "offset": "0x03", "type": "word", "comment": "EMS: high word of the linear offset; DOS: block segment (0x1570, 0x1691)" },
+        { "name": "sizeLo", "offset": "0x05", "type": "word", "comment": "size in bytes (rounded up to 16), low word" },
+        { "name": "sizeHi", "offset": "0x07", "type": "word", "comment": "size, high word" }
+      ]
+    },
+    "ConsoleLine": {
+      "size": "0x100",
+      "comment": "L2.EXE console line in DOS buffered-input layout: the live line buffer at DS:0Eh (ConsoleReadLine's DI) and the 5 ConsoleHistory slots at DS:110h + 256*index (copied with count+2 bytes, 0x276-0x287; recalled from +1, 0x211-0x23C). The live buffer's text area is 256 bytes, a history slot's 254.",
+      "fields": [
+        { "name": "maxLen", "offset": "0x00", "type": "byte", "comment": "max chars, FEh (`cmp bl,[di]` 0x193/0x1D2)" },
+        { "name": "lineLen", "offset": "0x01", "type": "byte", "comment": "chars typed (0x26B; ExecuteCommandLine reads DS:0Fh)" },
+        { "name": "text", "offset": "0x02", "type": "bytes", "size": 254, "comment": "characters, not NUL-terminated (`lea si,[di+2]` 0x165)" }
+      ]
+    },
+    "FileCacheSlot": {
+      "size": "0x13",
+      "comment": "LOAD.RKO file-cache record (shared FileCacheSlots, 100 records; CopyRequestRecord at shared 0x77D reuses the layout as CopyFromCacheBuffer's parameter block). FindCachedFileByBasename 0x13F/0x160, CacheOneFile 0x199-0x1E8, OpenFile 0x1A-0x22, FreeCache 0x323, FreeFile 0x358-0x387, ReadBytesPlain 0x2A8-0x2B5, CopyFromCacheBuffer 0x467-0x46D.",
+      "fields": [
+        { "name": "fileName", "offset": "0x00", "type": "bytes", "size": 13, "comment": "basename as first opened, NUL-terminated, case kept (copied 0x1DB-0x1E3, compared 0x146-0x151)" },
+        { "name": "memHandle", "offset": "0x0D", "type": "word", "comment": "AllocMem handle of the EMS copy, 0 = slot free (0x1CC, 0x387)" },
+        { "name": "sizeHigh", "offset": "0x0F", "type": "word", "comment": "file size, high word (0x199)" },
+        { "name": "sizeLow", "offset": "0x11", "type": "word", "comment": "file size, low word (0x19D)" }
+      ]
+    },
+    "IFFHandlerEntry": {
+      "size": "0x08",
+      "comment": "One entry of the section-handler table passed to LOAD.RKO's ParseIFF in ES:DI (walked by IFFDispatchSection 0x554-0x582; ended by a zero tag dword). Callers' tables: GAL.RKO code 0x1DD2, L2.RKO's level/style tables.",
+      "fields": [
+        { "name": "tag", "offset": "0x00", "type": "dword", "comment": "section tag stored byte-reversed (`dd 'L2LH'` style); IFFDispatchSection byte-swaps both words to compare (0x55D-0x572)" },
+        { "name": "handler", "offset": "0x04", "type": "far", "comment": "called far with DX:AX = section length, DS = SS, file at the section data (`call dword ptr es:[di+4]` 0x57B)" }
+      ]
+    },
+    "IFFDword": {
+      "size": "0x04",
+      "comment": "A 32-bit little-endian value addressed through a far pointer by LOAD.RKO's IFF helpers: the file-position counter and section lengths (IFFReadTag 0x4DA, IFFReadLengthBE 0x4FD-0x515, IFFSkipSection 0x52C-0x53A).",
+      "fields": [
+        { "name": "lo", "offset": "0x00", "type": "word" },
+        { "name": "hi", "offset": "0x02", "type": "word" }
+      ]
+    },
+    "IFFPtrArgs": {
+      "size": "0x0C",
+      "comment": "BP frame of LOAD.RKO's IFFReadTag/IFFReadLengthBE/IFFSkipSection (near, `push bp; mov bp,sp`): the caller pushes valuePtr (segment, offset) then counterPtr; IFFReadTag takes only counterPtr (`ret 4`), the others `ret 8`.",
+      "fields": [
+        { "name": "savedBP", "offset": "0x00", "type": "word" },
+        { "name": "retIP", "offset": "0x02", "type": "word" },
+        { "name": "counterPtr", "offset": "0x04", "type": "far", "comment": "-> IFFDword file-position counter (+4 per tag/length read; IFFSkipSection adds the section length)" },
+        { "name": "valuePtr", "offset": "0x08", "type": "far", "comment": "-> IFFDword: IFFReadLengthBE's destination, IFFSkipSection's section length" }
+      ]
+    },
+    "IFFDispatchArgs": {
+      "size": "0x08",
+      "comment": "BP frame of LOAD.RKO's IFFDispatchSection (near, `ret 4`).",
+      "fields": [
+        { "name": "savedBP", "offset": "0x00", "type": "word" },
+        { "name": "retIP", "offset": "0x02", "type": "word" },
+        { "name": "sectionLen", "offset": "0x04", "type": "dword", "comment": "passed to the handler in DX:AX (0x574-0x577)" }
+      ]
+    },
+    "IFFSectionsArgs": {
+      "size": "0x0C",
+      "comment": "BP frame of LOAD.RKO's ParseIFFSections (near, `ret 8`): ParseIFF pushes the FORM length then the position counter by value (0x5E8-0x5F1); ParseIFFSections works on these copies.",
+      "fields": [
+        { "name": "savedBP", "offset": "0x00", "type": "word" },
+        { "name": "retIP", "offset": "0x02", "type": "word" },
+        { "name": "position", "offset": "0x04", "type": "dword", "comment": "file-position counter, passed by address to the IFF helpers (`lea ax,[bp+4]`)" },
+        { "name": "remaining", "offset": "0x08", "type": "dword", "comment": "FORM body bytes left: -4 for the type tag, -8 and -length per section (0x661-0x6AD)" }
+      ]
+    }
+  }
+}

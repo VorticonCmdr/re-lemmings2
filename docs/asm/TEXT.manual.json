@@ -1,0 +1,115 @@
+{
+  "module": "TEXT",
+  "sections": {
+    "code": {
+      "data": [
+        {
+          "offset": "0xD8",
+          "type": "jumptable",
+          "count": 14,
+          "name": "PrintTextControlCodeTable",
+          "comment": "Control-code dispatch for PrintText: chars < 0x20 go to 0xCA, which does `mov di,0D8h; add di,2*char; mov ax,cs:[di]; jmp ax`. No explicit bound check (any char 0..1Fh indexes it); the table is 14 words because its first entry (0xF4, char 0 = terminator) points to the byte right after the 14th word - the RETF at 0xF4 - so the table must end at 0xF4. All 14 values land on valid handlers (0xF4..0x1E8). Codes 0x0E..0x1F are therefore unhandled (would jump through the handler bytes)."
+        }
+      ],
+      "labels": [
+        {
+          "offset": "0xF4",
+          "name": "PrintText_Ctl00_End"
+        },
+        {
+          "offset": "0xF5",
+          "name": "PrintText_Ctl01_SetXY"
+        },
+        {
+          "offset": "0x108",
+          "name": "PrintText_Ctl02_SetMChar"
+        },
+        {
+          "offset": "0x10F",
+          "name": "PrintText_Ctl03_ClearMChar"
+        },
+        {
+          "offset": "0x116",
+          "name": "PrintText_Ctl04_AlignLeft"
+        },
+        {
+          "offset": "0x128",
+          "name": "PrintText_Ctl05_CenterLine"
+        },
+        {
+          "offset": "0x16B",
+          "name": "PrintText_Ctl06_RightAlignLine"
+        },
+        {
+          "offset": "0x1AC",
+          "name": "PrintText_Ctl07_SetWindow"
+        },
+        {
+          "offset": "0x1C9",
+          "name": "PrintText_Ctl08_Nop"
+        },
+        {
+          "offset": "0x1CC",
+          "name": "PrintText_Ctl09_SetFlag4"
+        },
+        {
+          "offset": "0x1D3",
+          "name": "PrintText_Ctl0A_ClearFlag4"
+        },
+        {
+          "offset": "0x1DA",
+          "name": "PrintText_Ctl0B_SetDirectVGA"
+        },
+        {
+          "offset": "0x1E1",
+          "name": "PrintText_Ctl0C_ClearDirectVGA"
+        },
+        {
+          "offset": "0x1E8",
+          "name": "PrintText_Ctl0D_NewLine"
+        }
+      ],
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "RetfStub0",
+          "comment": "RetfStub0: a lone RETF at offset 0 of the code blob.\nIn: - | Out: - | Destroys: -\nDetails: not an export (PrintText, the only export, starts at offset 1) and no relocation, branch or table in TEXT.RKO targets it. Probably a placeholder so no routine sits at offset 0."
+        },
+        {
+          "offset": "0x1",
+          "name": "PrintText",
+          "comment": "PrintText (export): draws a control-coded string with a proportional font, either directly to VGA (DrawChar/DrawMChar) or through BOBFontDraw.\nIn: DS:SI -> string, SS:BP -> TextContext (widths read with SS:, 0x83) | Out: RETF on control code 0; [BP+93h]/[BP+95h] = final pen | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: context fields used: +0/+2/+4/+6 window x, y, width, height (control code 7, 0x1AC-0x1B9); +8 CX and +0Bh AX for BOBFontDraw (0x5C-0x5F); +0Ah flags: bit0 DrawMChar instead of DrawChar, bit1 draw directly to A000h, bit2 measure whole runs (word wrap) instead of single characters, bits 3/4/5 centre/right/left alignment state; +0Dh/+0Fh DS:SI handed to DrawChar/DrawMChar (font data); +27h 96 glyph widths for 20h..7Fh (0x7E-0x86); +87h BOBFontDraw parameter block (SI = BP+87h, BX = imported BOB, 0x62-0x6A); +93h/+95h pen x/y; +99h the current character (0x13). Per character >= 20h: '%' (25h) is skipped (0x9-0xD -> 0x205); otherwise draw at pen (x = [BP+93h], y = [BP+95h] + window y) via DrawChar/DrawMChar (DL = char, 0x1D-0x4D) or BOBFontDraw (with [BP+95h] temporarily += window y), then pen x += width. Unless flag bit2 is set and the next char is not a space, MeasureWordWidth checks whether the next run still fits in the window (0x98-0xA9); if not, the pen moves down 12 and the line is re-aligned (0xAE-0xC7). Codes < 20h dispatch through PrintTextControlCodeTable (0xCA-0xD6). Note the BOBFontDraw block's own x/y fields (+89h/+8Bh) are not written here - the caller must keep them in step; unresolved. Control code 7 resets the pen to (0, 0), not to the window's left edge, so x is absolute until an alignment code (4/5/6) or a wrap sets it from winX; y is always relative to winY. winH (+6) is stored but never read."
+        },
+        {
+          "offset": "0x202",
+          "name": "PrintText_DeadJmp",
+          "kind": "jump",
+          "comment": "Unreferenced 3-byte `jmp PrintText` (E9 FC FD -> 0x0001) between the 0x0D handler's last jump and loc_205; no table entry or branch reaches it. Declared as code because it decodes to the same loop-back every handler ends with (likely a leftover handler tail), not data."
+        },
+        {
+          "offset": "0x208",
+          "name": "MeasureWordWidth",
+          "comment": "MeasureWordWidth: pixel width of the text at DS:SI.\nIn: DS:SI -> text, BP -> text context | Out: CX = width, SI -> first character not measured | Destroys: AX, DI\nDetails: adds the width table entry [BP+27h + c-20h] for each character 20h..7Fh (0x20A-0x21D); with context flag bit2 clear it stops after one character, with bit2 set it continues until a control code or a character > 7Fh (spaces included) (0x21F-0x223). SI is stepped back onto the stopping character (0x225). Callers: PrintText (0x99, 0x135, 0x178)."
+        }
+      ],
+      "comments": [
+        {
+          "offset": "0xCA",
+          "text": "Control codes (< 20h) dispatch through PrintTextControlCodeTable: 00 end(RETF), 01 x,y words -> cursor, 02/03 set/clear flag bit0 (DrawMChar), 04 left-align, 05 center, 06 right-align, 07 four words -> window x,y,w,h + reset cursor, 08 no-op, 09/0A set/clear flag bit2, 0B/0C set/clear(bugged) flag bit1 (direct VGA), 0D newline (+12 px, re-apply alignment)."
+        },
+        {
+          "offset": "0x1E1",
+          "text": "Original bug: control code 0x0C ORs the flags with 0FDh instead of ANDing (compare 0x0A's `and 0FBh`), so instead of clearing bit 1 it sets every bit except bit 1."
+        }
+      ],
+      "structRefs": [
+        {
+          "from": "0x1",
+          "to": "0x226",
+          "reg": "bp",
+          "struct": "TextContext"
+        }
+      ]
+    }
+  }
+}

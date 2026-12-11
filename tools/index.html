@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lemmings 2 Inspector</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #1a1a1f;
+        --panel: #24242c;
+        --border: #3a3a45;
+        --text: #d8d8e0;
+        --dim: #8888a0;
+        --accent: #6fc3ff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, 'Segoe UI', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 8px 12px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      header h1 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 16px 0 0;
+        color: var(--dim);
+      }
+      .tab {
+        padding: 6px 14px;
+        cursor: pointer;
+        border-radius: 4px;
+        color: var(--dim);
+        user-select: none;
+      }
+      .tab:hover {
+        background: #2f2f38;
+      }
+      .tab.active {
+        background: var(--accent);
+        color: #0a0a0f;
+        font-weight: 600;
+      }
+      main {
+        display: flex;
+        height: calc(100vh - 41px);
+      }
+      .sidebar {
+        width: 260px;
+        flex: none;
+        padding: 12px;
+        border-right: 1px solid var(--border);
+        overflow-y: auto;
+      }
+      .sidebar label {
+        display: block;
+        color: var(--dim);
+        margin: 10px 0 4px;
+        text-transform: uppercase;
+        font-size: 10px;
+        letter-spacing: 0.05em;
+      }
+      .sidebar select,
+      .sidebar input[type='range'] {
+        width: 100%;
+      }
+      .sidebar button {
+        width: 100%;
+        margin-top: 6px;
+        padding: 6px 0;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .sidebar button:hover {
+        background: #2f2f38;
+      }
+      .sidebar button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .sidebar button.playing {
+        background: var(--accent);
+        color: #0a0a0f;
+        font-weight: 600;
+      }
+      .content {
+        flex: 1;
+        display: flex;
+        min-width: 0;
+      }
+      .canvas-area {
+        flex: 1;
+        overflow: auto;
+        padding: 12px;
+        position: relative;
+      }
+      .canvas-area canvas {
+        image-rendering: pixelated;
+        cursor: crosshair;
+        display: block;
+      }
+      .script-listing {
+        font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .gal-region-header {
+        color: var(--dim);
+        text-transform: uppercase;
+        font-size: 10px;
+        letter-spacing: 0.05em;
+        margin: 14px 0 4px;
+      }
+      .gal-region-header:first-child {
+        margin-top: 0;
+      }
+      .gal-row {
+        display: flex;
+        gap: 12px;
+        padding: 1px 4px;
+        cursor: pointer;
+        white-space: pre;
+        border-radius: 2px;
+      }
+      .gal-row:hover {
+        background: #2f2f38;
+      }
+      .gal-row.suspect {
+        color: #ff8080;
+      }
+      .gal-offset {
+        color: var(--dim);
+        width: 4.5em;
+        flex: none;
+      }
+      .gal-hex {
+        color: #8888a0;
+        width: 13em;
+        flex: none;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gal-trailing {
+        color: var(--dim);
+        padding: 4px;
+        font-style: italic;
+      }
+      .info-panel {
+        width: 320px;
+        flex: none;
+        border-left: 1px solid var(--border);
+        padding: 12px;
+        overflow-y: auto;
+      }
+      .info-panel h2 {
+        font-size: 11px;
+        text-transform: uppercase;
+        color: var(--dim);
+        margin: 0 0 6px;
+        letter-spacing: 0.05em;
+      }
+      .info-panel pre {
+        font-size: 11px;
+        background: #101014;
+        border: 1px solid var(--border);
+        padding: 8px;
+        overflow-x: auto;
+        white-space: pre;
+        border-radius: 4px;
+      }
+      .status {
+        color: var(--dim);
+        font-size: 12px;
+        margin-bottom: 8px;
+        min-height: 1.4em;
+      }
+      .field {
+        display: flex;
+        justify-content: space-between;
+        padding: 2px 0;
+        border-bottom: 1px solid #2a2a33;
+      }
+      .field .k {
+        color: var(--dim);
+      }
+      .swatch-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1px;
+      }
+      .swatch {
+        width: 14px;
+        height: 14px;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .error {
+        color: #ff8080;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Lemmings 2 Inspector</h1>
+      <div class="tab active" data-tab="styles">Styles</div>
+      <div class="tab" data-tab="sprites">Sprites</div>
+      <div class="tab" data-tab="levels">Levels</div>
+      <div class="tab" data-tab="screens">Screens</div>
+      <div class="tab" data-tab="scripts">Scripts</div>
+      <div class="tab" data-tab="music">Music</div>
+    </header>
+    <main>
+      <div class="sidebar" id="sidebar"></div>
+      <div class="content">
+        <div class="canvas-area" id="canvas-area">
+          <div class="status" id="status"></div>
+          <canvas id="canvas" width="1" height="1"></canvas>
+          <div class="script-listing hidden" id="script-listing"></div>
+        </div>
+        <div class="info-panel" id="info-panel">
+          <h2>Details</h2>
+          <div id="info-body"></div>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/tools/src/ui/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Lemmings 2 Port</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #1a1a1f;
+        --panel: #24242c;
+        --border: #3a3a45;
+        --text: #d8d8e0;
+        --dim: #8888a0;
+        --accent: #6fc3ff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, 'Segoe UI', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 12px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      header h1 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+        color: var(--dim);
+      }
+      header select {
+        background: var(--bg);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 4px 6px;
+      }
+      main {
+        display: flex;
+        height: calc(100vh - 41px);
+      }
+      #stage {
+        flex: 1;
+        overflow: auto;
+        padding: 12px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: flex-start;
+      }
+      #stage canvas {
+        image-rendering: pixelated;
+        cursor: grab;
+        border: 1px solid var(--border);
+      }
+      #stage canvas.dragging {
+        cursor: grabbing;
+      }
+      #info {
+        width: 320px;
+        flex: none;
+        border-left: 1px solid var(--border);
+        padding: 12px;
+        overflow-y: auto;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .status {
+        color: var(--dim);
+        margin-bottom: 8px;
+      }
+      .error {
+        color: #ff8080;
+        white-space: pre-wrap;
+      }
+      .field {
+        display: flex;
+        justify-content: space-between;
+        padding: 2px 0;
+        border-bottom: 1px solid #2a2a33;
+      }
+      .field .k {
+        color: var(--dim);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #play-main {
+        display: flex;
+        height: calc(100vh - 41px);
+      }
+      #play-stage {
+        flex: 1;
+        padding: 12px;
+        overflow: auto;
+      }
+      #play-wrap {
+        position: relative;
+        width: 960px;
+        height: 600px;
+      }
+      #play-canvas {
+        width: 960px;
+        height: 600px;
+        image-rendering: pixelated;
+        border: 1px solid var(--border);
+        cursor: none;
+        outline: none;
+        background: #000;
+      }
+      #play-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.6);
+        font-size: 18px;
+        text-align: center;
+        line-height: 1.6;
+      }
+      #play-info {
+        width: 320px;
+        flex: none;
+        border-left: 1px solid var(--border);
+        padding: 12px;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      #play-help {
+        color: var(--dim);
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="play-ui" hidden>
+      <header>
+        <h1>Lemmings 2 Port</h1>
+        <label>Mode <select id="mode-select"><option value="play">Play</option><option value="static">Static viewer (Phase 0)</option></select></label>
+        <label>Level <select id="play-level"></select></label>
+        <button id="play-start">Start</button>
+        <label>Sound <select id="play-card"><option value="none">No Sound</option><option value="adlib">Adlib</option><option value="sblast">Sound Blaster</option></select></label>
+        <label><input type="checkbox" id="play-music" checked /> Music</label>
+        <label><input type="checkbox" id="play-fx" checked /> Effects</label>
+        <span class="status" id="play-status" style="margin: 0"></span>
+      </header>
+      <div id="play-main">
+        <div id="play-stage">
+          <div id="play-wrap">
+            <canvas id="play-canvas" width="320" height="200" tabindex="0"></canvas>
+            <div id="play-overlay" hidden></div>
+          </div>
+        </div>
+        <div>
+          <div id="play-info"></div>
+          <div id="play-help" style="padding: 0 12px; white-space: pre-wrap; font-size: 12px">Mouse: click a skill icon, then a lemming. Push the
+pointer against the screen edge to scroll.
+Keys (click the screen first): F1-F8 skills, Z / X
+previous / next skill, Space fan, P pause, Enter fast
+forward, Esc restart, Del, S toggle edge scrolling.
+Nuke: click the nuke icon twice.</div>
+        </div>
+      </div>
+    </div>
+    <div id="static-ui" hidden>
+    <header>
+      <h1>Lemmings 2 Port - Phase 0 (static render)</h1>
+      <label>Mode <select onchange="location.search = this.value === 'play' ? '' : '?mode=static'"><option value="static" selected>Static viewer (Phase 0)</option><option value="play">Play</option></select></label>
+      <label>Level <select id="level-select"></select></label>
+      <label>Zoom <select id="zoom-select">
+        <option value="1">1x</option>
+        <option value="2" selected>2x</option>
+        <option value="3">3x</option>
+      </select></label>
+    </header>
+    <main>
+      <div id="stage">
+        <div>
+          <div class="status" id="status"></div>
+          <canvas id="canvas" width="1" height="1"></canvas>
+        </div>
+      </div>
+      <div id="info"></div>
+    </main>
+    </div>
+    <script type="module" src="/tools/src/game/main.js"></script>
+  </body>
+</html>

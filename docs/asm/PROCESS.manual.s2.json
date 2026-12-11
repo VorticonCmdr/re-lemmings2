@@ -1,0 +1,1087 @@
+{
+ "module": "PROCESS",
+ "sections": {
+  "code": {
+   "structRefs": [
+    {
+     "from": "0x8027",
+     "to": "0x8058",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSkater: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8059",
+     "to": "0x807E",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateKayak: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x807F",
+     "to": "0x80B4",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSwimmer: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x80B5",
+     "to": "0x8101",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateRoller: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8102",
+     "to": "0x811D",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState136RollerLaunch: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x811E",
+     "to": "0x8134",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateMagicCarpet: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8135",
+     "to": "0x8140",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateClubBasher: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8141",
+     "to": "0x81A2",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateThrower: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8146",
+     "to": "0x81A2",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ActivateThrower: DI = ClaimObjSlot result"
+    },
+    {
+     "from": "0x81A3",
+     "to": "0x81AE",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateDigger: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x81AF",
+     "to": "0x81DC",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateClimber: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x81DD",
+     "to": "0x81ED",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateBuilder: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x81EE",
+     "to": "0x81F9",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateBasher: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x81FA",
+     "to": "0x8205",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateMiner: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8206",
+     "to": "0x8238",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateFloater: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8239",
+     "to": "0x8249",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateBlocker: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x824A",
+     "to": "0x8291",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateExploder: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8292",
+     "to": "0x82AC",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateMagnoBooter: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x82AD",
+     "to": "0x82BD",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateBazooka: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x82BE",
+     "to": "0x8321",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSpearer: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x82C3",
+     "to": "0x8321",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ActivateSpearer: DI = ClaimObjSlot result"
+    },
+    {
+     "from": "0x8322",
+     "to": "0x832D",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateFencer: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x832E",
+     "to": "0x8339",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateStomper: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x833A",
+     "to": "0x8373",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSkier: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8374",
+     "to": "0x838F",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState135SkierLaunch: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8390",
+     "to": "0x83D6",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateStacker: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x83D7",
+     "to": "0x83DD",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "DeadActivationTail_83D7: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x83DE",
+     "to": "0x83F2",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivatePoleVaulter: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x83F3",
+     "to": "0x8403",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateMortar: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8404",
+     "to": "0x845C",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivatePlatformer: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x845D",
+     "to": "0x8491",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateDiver: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8492",
+     "to": "0x84D1",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSuperLemming: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x849C",
+     "to": "0x84D1",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ActivateSuperLemming: DI = ClaimObjSlot result"
+    },
+    {
+     "from": "0x84D2",
+     "to": "0x84DD",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivatePlanter: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x84DE",
+     "to": "0x8535",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateParachuter: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8536",
+     "to": "0x85B6",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSlider: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x85B7",
+     "to": "0x8605",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateRockClimber: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8606",
+     "to": "0x8626",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateJetPack: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8627",
+     "to": "0x86CF",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateShimmier: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x86D0",
+     "to": "0x86FE",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateRoper: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x86FF",
+     "to": "0x871A",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateIcarusWings: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x871B",
+     "to": "0x873A",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateHangGlider: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x873B",
+     "to": "0x8751",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateTwister: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8752",
+     "to": "0x8762",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateFlameThrower: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8763",
+     "to": "0x878B",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateLaserBlaster: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x878C",
+     "to": "0x879C",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState64Fall: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x879D",
+     "to": "0x87A8",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState65Airborne: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x87A9",
+     "to": "0x87BE",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateDefault66: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x87BF",
+     "to": "0x87CA",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState53: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x87CB",
+     "to": "0x8863",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateStyleState42h: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8864",
+     "to": "0x886F",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState78: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8870",
+     "to": "0x887B",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState79OnChain: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x887C",
+     "to": "0x888D",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState80: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x888E",
+     "to": "0x88A1",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState92: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x88A2",
+     "to": "0x88B7",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState93: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x88B8",
+     "to": "0x88C9",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState94: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x88CA",
+     "to": "0x88DB",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState95: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x88DC",
+     "to": "0x88E7",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState107: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x88E8",
+     "to": "0x8905",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState108: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8906",
+     "to": "0x8926",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState111: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8927",
+     "to": "0x893A",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState110: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x893B",
+     "to": "0x894F",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState109: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8950",
+     "to": "0x895B",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState54: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x895C",
+     "to": "0x89F4",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateStyleState6Fh: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x89F5",
+     "to": "0x8A08",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState137: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A09",
+     "to": "0x8A4E",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState138: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A4F",
+     "to": "0x8A68",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState129: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A69",
+     "to": "0x8A77",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState130: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A78",
+     "to": "0x8A8C",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState123: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A8D",
+     "to": "0x8A98",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState124: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8A99",
+     "to": "0x8AE3",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState131: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8AE4",
+     "to": "0x8B18",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState132Hang: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8B19",
+     "to": "0x8B4E",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState133: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8B4F",
+     "to": "0x8B94",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState134: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8B95",
+     "to": "0x8BB8",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateState125: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x8BB9",
+     "to": "0x8BD6",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ActivateSurfer: SkillActivationTable entry, SI = lemming (TransitionLemmState)"
+    },
+    {
+     "from": "0x9101",
+     "to": "0x914C",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ResetChains: DI = ChainBase, += 146h"
+    },
+    {
+     "from": "0x915E",
+     "to": "0x91CA",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ChainInit: DI += ChainBaseOffsets[bx]"
+    },
+    {
+     "from": "0x91CD",
+     "to": "0x91F0",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ChainSetAmplitude_91CB"
+    },
+    {
+     "from": "0x9200",
+     "to": "0x9355",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ProcessChains: DI = ChainBase, += 146h"
+    },
+    {
+     "from": "0x920E",
+     "to": "0x9328",
+     "reg": "si",
+     "struct": "ProcChainSeg",
+     "note": "ProcessChains: SI = anchor pseudo-segment (di+1Ah), then += 1Eh per segment"
+    },
+    {
+     "from": "0x9358",
+     "to": "0x93A3",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ApplyFanToChains"
+    },
+    {
+     "from": "0x93AB",
+     "to": "0x93D4",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ChainAttachLemmings_93A4: SI walks Lemmings"
+    },
+    {
+     "from": "0x93BA",
+     "to": "0x93BC",
+     "reg": "bx",
+     "struct": "ProcChainSeg",
+     "note": "ChainAttachLemmings_93A4: BX = segment from FindChainSegmentAtLemming"
+    },
+    {
+     "from": "0x93E6",
+     "to": "0x93E8",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FindChainSegmentAtLemming"
+    },
+    {
+     "from": "0x93EB",
+     "to": "0x9472",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "FindChainSegmentAtLemming: DI walks ChainBase"
+    },
+    {
+     "from": "0x93F3",
+     "to": "0x945B",
+     "reg": "bx",
+     "struct": "ProcChainSeg",
+     "note": "FindChainSegmentAtLemming: BX = di+38h, += 1Eh"
+    },
+    {
+     "from": "0x9473",
+     "to": "0x948A",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "TryAttachLemmingToChain"
+    },
+    {
+     "from": "0x9478",
+     "to": "0x947A",
+     "reg": "bx",
+     "struct": "ProcChainSeg",
+     "note": "TryAttachLemmingToChain: BX = segment"
+    },
+    {
+     "from": "0x948B",
+     "to": "0x94FB",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ChainRelease: SI walks Lemmings (DI here walks ChainReleaseList)"
+    },
+    {
+     "from": "0x94B9",
+     "to": "0x94E2",
+     "reg": "bx",
+     "struct": "ProcChainSeg",
+     "note": "ChainRelease: BX = [si+28h] segment"
+    },
+    {
+     "from": "0x9FA1",
+     "to": "0xA056",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftBallooner"
+    },
+    {
+     "from": "0xA057",
+     "to": "0xA10F",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftMagicCarpet"
+    },
+    {
+     "from": "0xA110",
+     "to": "0xA1CE",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftJetPack"
+    },
+    {
+     "from": "0xA1CF",
+     "to": "0xA2AE",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftIcarusWings"
+    },
+    {
+     "from": "0xA2AF",
+     "to": "0xA37C",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftHangGlider"
+    },
+    {
+     "from": "0xA37D",
+     "to": "0xA440",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftTwister"
+    },
+    {
+     "from": "0xA441",
+     "to": "0xA504",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftParachuter"
+    },
+    {
+     "from": "0xA505",
+     "to": "0xA5D2",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FanDriftSurfer"
+    },
+    {
+     "from": "0xA5D4",
+     "to": "0xA5F4",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "IsSuperLemmingActive: DI -> object slot"
+    },
+    {
+     "from": "0xA5F5",
+     "to": "0xA611",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ClaimObjSlot: DI -> object slot"
+    },
+    {
+     "from": "0xA612",
+     "to": "0xA62D",
+     "reg": "si",
+     "struct": "ProcRope",
+     "note": "ClaimRopeSlot: SI walks RopeSlots"
+    },
+    {
+     "from": "0xA62E",
+     "to": "0xA659",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LaunchArrow: DI -> object slot"
+    },
+    {
+     "from": "0xA65A",
+     "to": "0xA684",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LaunchThrownObject: DI -> object slot"
+    },
+    {
+     "from": "0xA685",
+     "to": "0xA6CD",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LaunchSpear: DI -> object slot"
+    },
+    {
+     "from": "0xA6CE",
+     "to": "0xA711",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LaunchShell: DI -> object slot"
+    },
+    {
+     "from": "0xA712",
+     "to": "0xA71C",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "LaunchRope: SI = lemming until ClaimRopeSlot"
+    },
+    {
+     "from": "0xA71A",
+     "to": "0xA761",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LaunchRope: DI -> object slot"
+    },
+    {
+     "from": "0xA71D",
+     "to": "0xA761",
+     "reg": "si",
+     "struct": "ProcRope",
+     "note": "LaunchRope: SI = ClaimRopeSlot result"
+    },
+    {
+     "from": "0xA7AE",
+     "to": "0xA8A1",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "AimLineProjectile: DI -> object slot"
+    },
+    {
+     "from": "0xA8A2",
+     "to": "0xA8DA",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "InitRopeSlot (head slot): DI -> object slot"
+    },
+    {
+     "from": "0xA8A3",
+     "to": "0xA8C8",
+     "reg": "si",
+     "struct": "ProcRope",
+     "note": "InitRopeSlot: SI = rope record (reused as a plain pointer from 0xA8C9)"
+    },
+    {
+     "from": "0xA8DB",
+     "to": "0xA918",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ProcessObjSlots: DI -> object slot"
+    },
+    {
+     "from": "0xA928",
+     "to": "0xA9CB",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "UpdateSpear: DI -> object slot"
+    },
+    {
+     "from": "0xA9CC",
+     "to": "0xAA67",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "UpdateShell: DI -> object slot"
+    },
+    {
+     "from": "0xAA68",
+     "to": "0xAABE",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "UpdateThrownObject: DI -> object slot"
+    },
+    {
+     "from": "0xAABF",
+     "to": "0xAB06",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "UpdateArrow: DI -> object slot"
+    },
+    {
+     "from": "0xAB07",
+     "to": "0xAB6F",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "UpdateRopeHead: DI -> object slot"
+    },
+    {
+     "from": "0xAB70",
+     "to": "0xABBF",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "CheckLineProjectileReachedTarget: DI -> object slot"
+    },
+    {
+     "from": "0xABC0",
+     "to": "0xAC14",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "TraceProjectileTip: DI -> object slot"
+    },
+    {
+     "from": "0xAC15",
+     "to": "0xAC2D",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "BallisticStepAndAim: DI -> object slot"
+    },
+    {
+     "from": "0xAC2E",
+     "to": "0xACCC",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "LineProjectileStep: DI -> object slot"
+    },
+    {
+     "from": "0xACCD",
+     "to": "0xAD0E",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "InitBallistic: DI -> object slot"
+    },
+    {
+     "from": "0xAD0F",
+     "to": "0xAE01",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "BallisticStep: DI -> object slot"
+    },
+    {
+     "from": "0xB2F4",
+     "to": "0xB31E",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawObjSlots: DI -> object slot"
+    },
+    {
+     "from": "0xB32C",
+     "to": "0xB34A",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawArrow: DI -> object slot"
+    },
+    {
+     "from": "0xB34B",
+     "to": "0xB369",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawRopeHead: DI -> object slot"
+    },
+    {
+     "from": "0xB36A",
+     "to": "0xB38F",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ObjSlotDraw_B36A: DI -> object slot"
+    },
+    {
+     "from": "0xB390",
+     "to": "0xB3A2",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawThrownObject: DI -> object slot"
+    },
+    {
+     "from": "0xB3A3",
+     "to": "0xB3BC",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawShell: DI -> object slot"
+    },
+    {
+     "from": "0xB3FD",
+     "to": "0xB418",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "DrawSpear: DI -> object slot"
+    },
+    {
+     "from": "0xB43B",
+     "to": "0xB461",
+     "reg": "si",
+     "struct": "ProcSplash",
+     "note": "SpawnSplash: SI walks SplashSlots"
+    },
+    {
+     "from": "0xB462",
+     "to": "0xB49C",
+     "reg": "si",
+     "struct": "ProcSplash",
+     "note": "DrawSplashes: SI walks SplashSlots"
+    },
+    {
+     "from": "0xB49D",
+     "to": "0xB4DA",
+     "reg": "di",
+     "struct": "ProcRope",
+     "note": "ProcessRopes: DI walks RopeSlots (DI = point write pointer 0xB4DA-0xB4E9)"
+    },
+    {
+     "from": "0xB4AA",
+     "to": "0xB4C9",
+     "reg": "si",
+     "struct": "ProcObjSlot",
+     "note": "ProcessRopes: SI = head slot"
+    },
+    {
+     "from": "0xB4EA",
+     "to": "0xB533",
+     "reg": "di",
+     "struct": "ProcRope",
+     "note": "ProcessRopes: DI = rope again after pop"
+    },
+    {
+     "from": "0xB4F1",
+     "to": "0xB4FA",
+     "reg": "si",
+     "struct": "ProcObjSlot",
+     "note": "ProcessRopes: SI = head slot"
+    },
+    {
+     "from": "0xB51B",
+     "to": "0xB522",
+     "reg": "si",
+     "struct": "ProcObjSlot",
+     "note": "ProcessRopes: SI = head slot"
+    },
+    {
+     "from": "0xB534",
+     "to": "0xB544",
+     "reg": "di",
+     "struct": "ProcRope",
+     "note": "DrawRopes: DI walks RopeSlots until lea di,[di+0Eh]"
+    },
+    {
+     "from": "0xB5F3",
+     "to": "0xB601",
+     "reg": "di",
+     "struct": "ProcRope",
+     "note": "BuildRopeChainCode: DI = rope until 0xB602"
+    },
+    {
+     "from": "0xB69A",
+     "to": "0xB6DD",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "CheckProjectilesVsBalloons: SI walks Lemmings"
+    },
+    {
+     "from": "0xB6B1",
+     "to": "0xB6DD",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "CheckProjectilesVsBalloons: DI walks ObjSlots"
+    },
+    {
+     "from": "0xB6EB",
+     "to": "0xB732",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ProjectileHitsBalloon"
+    },
+    {
+     "from": "0xB6EB",
+     "to": "0xB732",
+     "reg": "di",
+     "struct": "ProcObjSlot",
+     "note": "ProjectileHitsBalloon"
+    },
+    {
+     "from": "0xB88C",
+     "to": "0xB89E",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "SetHopVelocity"
+    },
+    {
+     "from": "0xB89F",
+     "to": "0xB8B2",
+     "reg": "si",
+     "struct": "ProcChainSeg",
+     "note": "ChainImpulseHelper_B89F (orphan; reads [bx+14h] and [si+16h])"
+    },
+    {
+     "from": "0xB89F",
+     "to": "0xB8B2",
+     "reg": "bx",
+     "struct": "ProcChainSeg",
+     "note": "ChainImpulseHelper_B89F"
+    },
+    {
+     "from": "0xB8B3",
+     "to": "0xB902",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ApplyChainReleaseImpulse"
+    },
+    {
+     "from": "0xB903",
+     "to": "0xB972",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "LemmingBallisticStep"
+    },
+    {
+     "from": "0xB973",
+     "to": "0xB976",
+     "reg": "di",
+     "struct": "ProcChain",
+     "note": "ChainSegmentsToSprites_B973: DI = chain until lea di,[di+38h]"
+    },
+    {
+     "from": "0xB977",
+     "to": "0xB9F0",
+     "reg": "di",
+     "struct": "ProcChainSeg",
+     "note": "ChainSegmentsToSprites_B973: DI walks segments"
+    },
+    {
+     "from": "0xB97A",
+     "to": "0xB9F0",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "ChainSegmentsToSprites_B973: SI = segment lemming"
+    },
+    {
+     "from": "0xBA2B",
+     "to": "0xBAA8",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "TryApplySkillAtCursor"
+    },
+    {
+     "from": "0xBAF6",
+     "to": "0xBB3F",
+     "reg": "si",
+     "struct": "Lemming",
+     "note": "FindLemmingsUnderCursor: SI walks Lemmings"
+    }
+   ]
+  }
+ }
+}

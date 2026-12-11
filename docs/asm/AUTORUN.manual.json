@@ -1,0 +1,163 @@
+{
+  "module": "AUTORUN",
+  "sections": {
+    "code": {
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "AutoRun",
+          "kind": "entry",
+          "comment": "AutoRun: AUTORUN.RKO export, called by the kernel at boot (CallPublic \"autorun\") - snapshot the DOS environment.\nIn: none | Out: shared chunk filled (SavedVideoMode/Page, Old INT 08h/09h/33h vectors, BootFreeMemSnapshot) | Destroys: AX, BX, CX, DX, SI, ES (DS preserved)\nDetails: DS = this module's shared chunk (`mov ax,2` + simple reloc mode 0 at 0x1, i.e. the shared segment); SaveVideoModeAndPage, SaveInterruptVectors (0x6-0x9); GetFreeMem and stores AX, DX, BX, CX at shared 0Eh/10h/12h/14h (0xC-0x1C) for ErrorHandler's \"memory used\" report. CallPublic discards all register results. Far."
+        },
+        {
+          "offset": "0x22",
+          "name": "AutoClose",
+          "kind": "entry",
+          "comment": "AutoClose: AUTORUN.RKO export, called by the kernel before exit (CallPublic \"autoclose\") - undo AutoRun.\nIn: none | Out: none | Destroys: AX, DX (DS preserved)\nDetails: DS = shared chunk (0x23), RestoreVideoModeAndPage, RestoreInterruptVectors (0x28-0x2B), then pop ds/retf at AutoClose_Return. Runs on every normal and fatal exit, because KernelError and Cmd_Exit return into L2.EXE's entry at 0x29 (CallAutoClose). Far."
+        },
+        {
+          "offset": "0x2E",
+          "name": "AutoClose_Return",
+          "kind": "jump",
+          "comment": "Fall-through after AutoClose's `call RestoreInterruptVectors` at 0x2B: `pop ds; retf` balances the `push ds` at 0x22 (mirror of AutoRun's tail at 0x20)."
+        },
+        {
+          "offset": "0x30",
+          "name": "SaveVideoModeAndPage",
+          "kind": "entry",
+          "comment": "SaveVideoModeAndPage: remember the BIOS video mode and active page.\nIn: DS = AUTORUN shared chunk | Out: SavedVideoMode (shared 0) = AL, SavedVideoPage (shared 1) = BH | Destroys: AX, BX\nDetails: INT 10h AH=0Fh (0x30-0x32), stores at 0x34/0x37. Near; called by AutoRun (0x6). Was Ghidra data."
+        },
+        {
+          "offset": "0x32",
+          "kind": "jump",
+          "comment": "Second instruction of SaveVideoModeAndPage (INT 10h); declared only to override a stale Ghidra undefined2 data item that blocks linear traversal from 0x30."
+        },
+        {
+          "offset": "0x34",
+          "kind": "jump",
+          "comment": "Third instruction of SaveVideoModeAndPage (`mov ds:[0],al`, reloc mode 1 at 0x35); declared only to override a stale Ghidra undefined2 data item."
+        },
+        {
+          "offset": "0x3C",
+          "name": "RestoreVideoModeAndPage",
+          "kind": "entry",
+          "comment": "RestoreVideoModeAndPage: reset horizontal panning and restore the saved video mode and page.\nIn: DS = AUTORUN shared chunk | Out: none | Destroys: AX, DX (and whatever INT 10h mode set changes)\nDetails: writes 33h then 00h to the VGA attribute controller port 3C0h (0x3C-0x44): index 13h (Horizontal Pixel Panning) with the palette-address-source bit 20h kept set, value 0 - undoing any fine scroll the game left. Port 3DAh is not read first, so this assumes the attribute-controller flip-flop is already in the index state. Then INT 10h AH=0 with AL = SavedVideoMode (0x45-0x4A) and AH=5 with AL = SavedVideoPage (0x4C-0x51). Near; used by AutoClose (0x28) and ErrorHandler (0xB1)."
+        },
+        {
+          "offset": "0x54",
+          "name": "SaveInterruptVectors",
+          "kind": "entry",
+          "comment": "SaveInterruptVectors: save the INT 08h (timer), 09h (keyboard) and 33h (mouse) vectors.\nIn: DS = AUTORUN shared chunk | Out: OldInt08Vector/OldInt09Vector/OldInt33Vector (shared 2/6/0Ah, offset then segment) | Destroys: AX, BX, ES\nDetails: INT 21h AX=3508h/3509h/3533h, ES:BX stored at 0x59-0x77. Near; called by AutoRun (0x9). These are the vectors L2.RKO's keyboard ISR and joystick-as-mouse handler replace."
+        },
+        {
+          "offset": "0x7C",
+          "name": "RestoreInterruptVectors",
+          "kind": "entry",
+          "comment": "RestoreInterruptVectors: put back the saved INT 08h/09h/33h vectors and flush the keyboard.\nIn: DS = AUTORUN shared chunk | Out: none | Destroys: AX, DX (DS preserved)\nDetails: `lds dx,ds:[2]`/[6]/[0Ah] + INT 21h AX=2508h/2509h/2533h (0x7C-0x9C); then INT 21h AX=0C06h DL=FFh (flush the type-ahead buffer, then a non-waiting direct console read) (0x9D-0xA2) so keys pressed during the game do not leak to DOS. Near; used by AutoClose (0x2B) and ErrorHandler (0xAE)."
+        },
+        {
+          "offset": "0xA5",
+          "name": "ErrorHandler",
+          "kind": "entry",
+          "comment": "ErrorHandler: AUTORUN.RKO export - the game's fatal-error handler (modules JMPF here with an error code).\nIn: AX = error code: bit 15 set = memory-manager error (low byte = MemError code); bits 15 and 14 clear = DOS error code; bit 14 set = AUTORUN message index (0 unknown error, 1 no mouse driver, 2 no sound driver) | Out: never returns (ends in the kernel's MemError, DOSError or KernelError) | Destroys: everything\nDetails: keeps AX on the stack (`push ax; mov bp,sp` 0xA5-0xA6); DS = shared chunk; RestoreInterruptVectors and RestoreVideoModeAndPage so DOS gets a sane screen and keyboard (0xAE-0xB1); RedirectCharOutput(CS:027Fh = ErrorCharOutput) (0xB4-0xB9). PrintF(szErrorHandlerBanner, code) (0xBF-0xCA). GetFreeMem, then PrintF(szMemoryReport) with, in push order, data-space SI, EMS free CX:BX, main free DX:AX, EMS used and main used = BootFreeMemSnapshot minus current (0xCF-0x101) - %ld takes the high word first, so each dword is pushed low then high. Dispatch on the code (0x107-0x132): bit 15 -> JMPF MEMError (AX kept); bit 14 clear -> JMPF DOSError; else PrintF(AutoRunErrorMessageTable[AL]) (no bound check) and JMPF KernelError. Callers include LOAD.RKO's FreeCache/FreeFile (0x335/0x382)."
+        },
+        {
+          "offset": "0x27F",
+          "name": "ErrorCharOutput",
+          "kind": "entry",
+          "comment": "ErrorCharOutput: far character-output callback installed by ErrorHandler.\nIn: AL = character | Out: none | Destroys: AH, DL (the kernel's PutChar saves all registers around the callback anyway)\nDetails: ErrorHandler passes DX:AX = CS:027Fh to the imported RedirectCharOutput (0xB4-0xB9). Prints AL via INT 21h AH=2; for backspace (AL=8) emits BS, space, BS (0x27F-0x295) - the same output the kernel's own PutChar produces, but in a module that stays loaded. Far (RETF)."
+        }
+      ],
+      "data": [
+        {
+          "offset": "0x137",
+          "type": "pointers",
+          "count": 3,
+          "name": "AutoRunErrorMessageTable",
+          "comment": "Read by ErrorHandler at 0x124: `mov si, cs:[bx+137h]` with BX = 2*(error code low byte), for error codes with bit 15 clear and bit 14 set, then PrintF(DS=CS, SI). No bound check; 3 entries because they point to the three strings immediately following (0x13D/0x155/0x188), and the table ends where the first string begins."
+        },
+        {
+          "offset": "0x13D",
+          "type": "string",
+          "length": 24,
+          "name": "szUnknownError",
+          "comment": "AutoRunErrorMessageTable[0]. NUL-terminated; the `\\n` is a literal backslash-n pair interpreted by the kernel's PrintF."
+        },
+        {
+          "offset": "0x155",
+          "type": "string",
+          "length": 51,
+          "name": "szNoMouseDriver",
+          "comment": "AutoRunErrorMessageTable[1]."
+        },
+        {
+          "offset": "0x188",
+          "type": "string",
+          "length": 30,
+          "name": "szNoSoundDriver",
+          "comment": "AutoRunErrorMessageTable[2]."
+        },
+        {
+          "offset": "0x1A6",
+          "type": "string",
+          "length": 67,
+          "name": "szErrorHandlerBanner",
+          "comment": "PrintF format loaded by ErrorHandler at 0xC3 (`mov si,1A6h` with DS=CS), argument = caller's error code pushed at 0xC7."
+        },
+        {
+          "offset": "0x1E9",
+          "type": "string",
+          "length": 150,
+          "name": "szMemoryReport",
+          "comment": "PrintF format loaded by ErrorHandler at 0xFE (`mov si,1E9h`, DS=CS); five values pushed 0xD4-0xF9 (used = AutoRun snapshot minus current GetFreeMem, free = current GetFreeMem, data space = SI)."
+        }
+      ]
+    },
+    "shared": {
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "bytes",
+          "length": 1,
+          "name": "SavedVideoMode",
+          "comment": "Written by SaveVideoModeAndPage (`mov ds:[0],al` after INT 10h AH=0Fh, reloc mode 1 at 0x35), read by RestoreVideoModeAndPage at 0x47. DS is set to the shared segment via `mov ax,2` + reloc mode 0 at 0x1/0x23/0xA9."
+        },
+        {
+          "offset": "0x1",
+          "type": "bytes",
+          "length": 1,
+          "name": "SavedVideoPage",
+          "comment": "Written by SaveVideoModeAndPage (`mov ds:[1],bh`), read by RestoreVideoModeAndPage at 0x4E (INT 10h AH=5)."
+        },
+        {
+          "offset": "0x2",
+          "type": "words",
+          "count": 2,
+          "name": "OldInt08Vector",
+          "comment": "Offset:segment of INT 08h from INT 21h AX=3508h (SaveInterruptVectors 0x59/0x5D); restored by `lds dx,ds:[2]` + AX=2508h at 0x7D."
+        },
+        {
+          "offset": "0x6",
+          "type": "words",
+          "count": 2,
+          "name": "OldInt09Vector",
+          "comment": "INT 09h vector, saved at 0x66/0x6A, restored at 0x88 (AX=2509h)."
+        },
+        {
+          "offset": "0xA",
+          "type": "words",
+          "count": 2,
+          "name": "OldInt33Vector",
+          "comment": "INT 33h vector, saved at 0x73/0x77, restored at 0x93 (AX=2533h)."
+        },
+        {
+          "offset": "0xE",
+          "type": "words",
+          "count": 4,
+          "name": "BootFreeMemSnapshot",
+          "comment": "AutoRun stores GetFreeMem's AX,DX,BX,CX at 0x11-0x1C; ErrorHandler subtracts the current values from [0E/10] (main) and [12/14] (expanded) at 0xDE-0xF6 to report memory used. Ends the 22-byte chunk exactly."
+        }
+      ]
+    }
+  }
+}

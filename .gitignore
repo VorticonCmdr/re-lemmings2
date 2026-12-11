@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+
+# Original game data (copyrighted; supply your own copy of Lemmings 2: The Tribes for DOS)
+/game/
+
+# JWasm: cloned and built by tools/third_party/build-jwasm.sh (pinned commit in the script)
+/tools/third_party/jwasm/
+
+# Local Claude Code settings
+/.claude/settings.local.json

@@ -1,0 +1,1784 @@
+{
+  "module": "GAL",
+  "sections": {
+    "code": {
+      "data": [
+        {
+          "offset": "0xC9",
+          "type": "string",
+          "length": 725,
+          "name": "GalScriptFileNames",
+          "comment": "27 NUL-terminated DOS paths (0xC9..0x39D), walked by LoadIndexedResourceFile: `mov di,0C9h / dec di`, then per index `inc di / cmp byte ptr cs:[di],0 / jne` (0x3F-0x50), opened via INT 21h AH=3Dh with DS=CS (0x52-0x5C). Index 0 = \"snasm\\script.obj\" (a leftover SN Systems assembler object name), 1-26 = introdat\\scripts\\*.gal and frontend\\scripts\\*.gal. Ends exactly at the `gal` export (0x39E)."
+        },
+        {
+          "offset": "0x4FE",
+          "type": "bytes",
+          "length": 256,
+          "name": "GalOpcodeNibbleXlat",
+          "comment": "XLAT table read by `mov bx,4FEh / xlat cs:[bx]` at 0x60B (ExecuteGalOpcode), 0xABF and 0xDAF. All 256 bytes verified == 2*(index>>4): collapses an opcode byte to a pre-doubled word index of its high nibble. 256 entries = full XLAT range."
+        },
+        {
+          "offset": "0x61B",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpcodeTable",
+          "comment": "Primary .GAL opcode table: `lea bx,[bx+61Bh] / jmp cs:[bx]` at 0x614/0x618, BX = XLAT(opcode) in 0..30 even -> 16 entries. Ends exactly at the first handler (0x63B)."
+        },
+        {
+          "offset": "0x7F3",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpTableF",
+          "comment": "Opcode bucket 0xF_ (slot 15, 0x7E1): `and al,0Fh / shl al,1 / mov bx,7F3h / add bx,ax / jmp cs:[bx]` at 0x7E7-0x7F0 -> 16 entries indexed by the opcode low nibble. Followed directly by handler 0x813."
+        },
+        {
+          "offset": "0xACF",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpTableFF",
+          "comment": "Third-level table: at 0xABB a fresh script byte is XLATed through GalOpcodeNibbleXlat then `lea bx,[bx+0ACFh] / jmp cs:[bx]` (0xAC8/0xACC) -> 16 entries (high nibble of that byte). Followed directly by 0xAEF."
+        },
+        {
+          "offset": "0xC19",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpTableFFF",
+          "comment": "Fourth-level table: 0xC07 re-reads es:[si-1] (the byte fetched at 0xABB), `and al,0Fh / shl al,1 / mov bx,0C19h / add bx,ax / jmp cs:[bx]` -> 16 entries (low nibble). Followed directly by 0xC39."
+        },
+        {
+          "offset": "0xDBF",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpTableFFFF",
+          "comment": "Fifth-level table: 0xDAB fetches a fresh script byte, XLAT via 0x4FE, `lea bx,[bx+0DBFh] / jmp cs:[bx]` at 0xDB8/0xDBC -> 16 entries (high nibble). Entry 0 (0xFF6) precedes the code at 0xDDF; 16 words end at 0xDDF."
+        },
+        {
+          "offset": "0xF01",
+          "type": "jumptable",
+          "count": 16,
+          "name": "GalOpTableFFFFF",
+          "comment": "Sixth-level table: 0xEEF re-reads es:[si-1] (the byte fetched at 0xDAB, whose HIGH nibble was 15) and indexes by its LOW nibble: `and al,0Fh / shl al,1 / mov bx,0F01h / add bx,ax / jmp cs:[bx]` (0xEF5-0xEFE) -> all 16 entries reachable. Ends at first entry target 0xF21."
+        },
+        {
+          "offset": "0x10B7",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignInitLevelSession",
+          "comment": "Single 00 byte after KeyboardISR's IRET (0x10B6), unreferenced; InitLevelSession (far-called at 0x3CE) starts at the even offset 0x10B8. Probably assembler alignment filler (same pattern as the 00 bytes before 0x1ACC and 0x214C)."
+        },
+        {
+          "offset": "0x1358",
+          "type": "string",
+          "length": 359,
+          "name": "BackgroundScreenFileNames",
+          "comment": "13 NUL-terminated paths (introdat\\bckgrnds\\*.dat, frontend\\screens\\*.dat), walked by LoadAndDrawBitmapResource: `mov di,1358h / dec di`, index BX counted down to 1 with `inc di / cmp byte ptr cs:[di],0` (0x12BD-0x12CC); BX=0 is rejected at 0x12B5, so index 1 = first name. Ends at 0x14BF where relocation-aligned code begins."
+        },
+        {
+          "offset": "0x15AD",
+          "type": "calltable",
+          "count": 16,
+          "name": "BobEntryTypeHandlerTable",
+          "comment": "`mov bl,[di+2] / shl bl,1 / lea bx,[bx+15ADh] / call cs:[bx]` at 0x159E-0x15A9 (di = 16-byte BobArray entry, byte +2 = entry type). No bound check; 16 words end exactly at the first target 0x15CD. Entries 4-15 all point at the lone RET at 0x1909."
+        },
+        {
+          "offset": "0x1ACB",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignAllocConfiguredBuffers",
+          "comment": "Single 00 byte before AllocConfiguredBuffers (even offset 0x1ACC, far-called at 0x121E); unreferenced alignment filler."
+        },
+        {
+          "offset": "0x1B26",
+          "type": "records",
+          "count": 3,
+          "name": "ConfiguredBufferTable",
+          "fields": [
+            {
+              "name": "handlePtr",
+              "type": "far"
+            },
+            {
+              "name": "sizeLo",
+              "type": "word"
+            },
+            {
+              "name": "sizeHi",
+              "type": "word"
+            }
+          ],
+          "comment": "Read by AllocConfiguredBuffers (`mov si,1B26h` at 0x1ACE; loop `mov ax,cs:[si] / or ax,cs:[si+2] / je` ends on a null far pointer; `les di,cs:[si]` = where to store the handle, `cs:[si+4]`/`[si+6]` = dword size for AllocMem; `add si,8`) and FreeConfiguredBuffers (`mov si,1B26h` at 0x1B3E). Record 0: shared 0x23F2 <- 6000 bytes (text buffer), record 1: shared 0x23F4 <- 12000 bytes (palette buffer) (offset words carry mode-1, segment words mode-0 simple relocations at 0x1B26/0x1B28/0x1B2E/0x1B30); record 2 = all-zero terminator."
+        },
+        {
+          "offset": "0x1BD7",
+          "type": "words",
+          "count": 1,
+          "name": "CurrentIffFileNamePtr",
+          "comment": "Written by `mov word ptr cs:[1BD7h],di` (0x1B88) after the IFF-name walk, read back by `mov si,cs:[1BD7h]` (0x1B8D) as the filename passed to ParseIFF."
+        },
+        {
+          "offset": "0x1BD9",
+          "type": "string",
+          "length": 447,
+          "name": "GfxIffFileNames",
+          "comment": "17 NUL-terminated names walked from `mov di,1BD9h / dec di` (0x1B74), index DX counted down with `inc di / cmp byte ptr cs:[di],0` (0x1B78-0x1B85): index 0 = \"vstyle.dat\", then introdat\\gfxiffs\\*.iff and frontend\\gfxiffs\\*.iff. The selected name is passed to ParseIFF (0x1BD1). Ends at 0x1D98 where relocation-aligned code begins."
+        },
+        {
+          "offset": "0x1DD2",
+          "type": "records",
+          "count": 8,
+          "name": "IffSectionHandlerTable",
+          "fields": [
+            {
+              "name": "tag",
+              "type": "string",
+              "size": 4
+            },
+            {
+              "name": "handler",
+              "type": "far",
+              "entryKind": "entry"
+            }
+          ],
+          "comment": "IFF section-handler table passed to LOAD.RKO ParseIFF as ES:DI = CS:1DD2h (`mov dx,cs / mov di,1DD2h / CALLF ParseIFF` at 0x1BCC-0x1BD1, and at 0x1DC2). 8-byte records: section tag stored byte-reversed (the little-endian dword of \"L2SS\" etc., so it reads SS2L here), then a far pointer to the handler whose segment word carries a mode-2 simple relocation (this module's code segment; at 0x1DD8, 0x1DE0, ... 0x1E10). Records: L2SS -> LoadSpriteShapes (0x1FA0), L2SF -> LoadSpriteFrames (0x2015), L2SA -> IffLoad_L2SA (0x2077), L2SI -> IffLoad_L2SI (0x20EA), L2PD -> IffLoad_L2PD (0x1EDD), L2PI -> IffLoad_L2PI (0x1F47), L2TM -> IffLoad_L2TM (0x1E1A), L2TI -> IffLoad_L2TI (0x1E84); the all-zero terminator record follows as IffSectionHandlerTableEnd (0x1E12). These are exactly the 8 sections of the IFF sprite format."
+        },
+        {
+          "offset": "0x1E12",
+          "type": "bytes",
+          "length": 8,
+          "name": "IffSectionHandlerTableEnd",
+          "comment": "All-zero terminator record of IffSectionHandlerTable (ParseIFF stops at a zero tag)."
+        },
+        {
+          "offset": "0x214B",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignOpenFontResource",
+          "comment": "Single 00 byte after IffLoad_L2SI's RETF (0x214A), before OpenFontResource (even offset 0x214C, far-called at 0x120A); unreferenced alignment filler."
+        },
+        {
+          "offset": "0x2261",
+          "type": "jumptable",
+          "count": 14,
+          "name": "TextControlCodeTable",
+          "comment": "Text renderer control-char dispatch: at 0x21DD `cmp al,20h / jl 2253h`, then `add ax,ax / mov bx,2261h / add bx,ax / mov ax,cs:[bx] / jmp ax` (0x2255-0x225F). 14 words end exactly at the first target 0x227D, so control codes 0x00-0x0D."
+        }
+      ],
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "ResetSharedState",
+          "comment": "ResetSharedState: clears the VM's process/BOB state before a script starts.\nIn: DS = shared chunk | Out: - | Destroys: AX, CX, DX, DI, ES\nDetails: fills IdPriorityList (0x841) with 0xFF (0x40 words), zeroes ProcessArray (0x320 words from shared 0, i.e. bytes 0..0x63F - the 0xFF byte at 0x640 is not touched) and BobArray (0x100 words at 0x641), sets the mouse range with INT 33h AX=7 CX=140h DX=0 and AX=8 CX=0C8h DX=0 (0x23-0x37) - minimum > maximum as written (CX is the minimum, DX the maximum; a driver that swaps them gives 0..320 x 0..200) and SessionActiveFlag [0x8E5]=1 (0x39). Called once, by gal (0x3D3)."
+        },
+        {
+          "offset": "0x3F",
+          "name": "LoadIndexedResourceFile",
+          "comment": "LoadIndexedResourceFile: loads .GAL script #AX and starts it as process 0.\nIn: AX = index into GalScriptFileNames (0 = \"snasm\\script.obj\", 1-26 = *.gal), DS = shared | Out: - (errors JMPF ErrorHandler) | Destroys: AX, BX, CX, DX, DI, BP, ES\nDetails: walks the NUL-separated name table at CS:0xC9 (0x3F-0x50), opens the file with INT 21h AH=3Dh (DS=CS), allocates 0xFA0 bytes (AllocMem BX=2, 0x6B-0x70; handle -> [0x8CC]), stores the buffer far pointer in ScriptBuffer [0x8C8]/[0x8CA] (0x92/0x96), reads up to 4000 bytes (AH=3Fh) and closes (AH=3Eh). Then process record 0 (BP = shared 0, reloc at 0xB9) gets cursor [BP+1] = buffer+6 (the first 6 bytes of a .GAL file are a header) and state [BP+24h] = 4 (running) (0xB8-0xC4). Called once from gal (0x3D7), after ResetSharedState."
+        },
+        {
+          "offset": "0x39E",
+          "name": "gal",
+          "comment": "gal (export): loads and runs one .GAL script until it ends or Escape is pressed.\nIn: AX = script index (GalScriptFileNames), BX = background screen index (BackgroundScreenFileNames, 0 = none), DX = GfxIffFileNames index (only used when CL bit 0 is set), CL = GalModeFlags (bit0 = allocate the sprite/text/palette buffers and load the IFF, bit1 = free them on exit, bit7 = 0x3E800- instead of 0x25800-byte sprite buffer), ES:DI = caller's context buffer (the address space of the Load/StoreCtx opcodes; input state is written at +0x27F8..+0x27FF every pass) | Out: CF set if aborted with Escape (GalAbortFlag [0x8D2] = 0FFh) | Destroys: AX, BX, CX, DX, SI, DI, ES (BP, DS preserved)\nDetails: DS = shared chunk (segment reloc at 0x3A4); stores CL/ES:DI (0x3A8-0x3B5), ReadCRTPortInfo (0x3B9), clears LastKeyAscii, InstallKeyboardISR (0x3C3), InitLevelSession(BX, CL, DX) (0x3CE), ResetSharedState (0x3D3), LoadIndexedResourceFile(AX) (0x3D7), ProcessBobArray - the run loop (0x3DA), RestoreKeyboardISR (0x3DD), FreeConfiguredBuffers if CL bit1 (0x3E2-0x3E9), then FreeMem of the script buffer [0x8CC] and of the font buffer [0x23E3] (0x3EE-0x409)."
+        },
+        {
+          "offset": "0x41D",
+          "name": "ProcessBobArray",
+          "comment": "ProcessBobArray: the VM main loop - one pass over all processes, then one frame, until process 0 ends.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: BP = record 0, SI = [0x8C4] = BobArray (0x41D-0x423); while process 0's state byte [BP+24h] != 0: ProcessBobArrayEntries (one pass), StoreInputStateInContext (0x430), and if FrameDelay [0x8C6] != 0 RenderFrame (CALLF 0x152C, 0x433-0x43A). Process 0 ending (GalOpFFFFF_EndProcess) or Escape (which zeroes [0x24], 0x474) ends the loop."
+        },
+        {
+          "offset": "0x442",
+          "name": "ProcessBobArrayEntries",
+          "comment": "ProcessBobArrayEntries: runs one scheduling pass over the process list.\nIn: BP = ProcessArray record 0, [0x8C4] = BobArray entry 0 | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: per record: state 4 (running) -> ExecuteGalOpcode, SyncProcessPositionToBob, then cursor [BP+1] += 3 (0x44D-0x453: every instruction is 3 bytes; flow opcodes pre-adjust [BP+1]); other states -> AdvanceBobEntryTimer (0x448). Escape check (0x457-0x47E): if the previous pass's key was Esc (0x1B), SessionActiveFlag [0x8E5] != 0 and the key is now released, process 0's state [0x24] = 0 and GalAbortFlag = 0FFh, return. If NoYield [0x8C7] = 1 the same record runs again immediately (0x480-0x485) - whatever its state, so a sleeping process counts its whole sleep down within one pass and a suspended one hangs the scheduler; otherwise BP += 32h and [0x8C4] += 10h (process i <-> BobArray entry i) and the walk continues while the next record's id byte [BP+0] != 0 (0x487-0x493)."
+        },
+        {
+          "offset": "0x496",
+          "name": "AdvanceBobEntryTimer",
+          "comment": "AdvanceBobEntryTimer: ticks a sleeping process.\nIn: BP = process record | Out: - | Destroys: flags\nDetails: only state 1 (set by GalOpFFF_Sleep) is handled: the word [BP+25h] is decremented and at 0 the state becomes 4 (running) again (0x4A2-0x4B1). States 0 (free), 2 (suspended) and others are left alone."
+        },
+        {
+          "offset": "0x4B6",
+          "name": "StoreInputStateInContext",
+          "comment": "StoreInputStateInContext: copies keyboard and mouse state into the caller's context buffer once per pass.\nIn: DS = shared, GalContextPtr [0x8CE]/[0x8D0] | Out: - | Destroys: AX, BX, CX, DX, DI, ES\nDetails: context+27F8h = LastKeyAscii [0x8EE] (byte), then INT 33h AX=3: +27FAh = mouse X/2, +27FCh = mouse Y/2, +27FEh = button mask BX (0x4B6-0x4DB). Scripts read these through GalOp_LoadCtx. Called from ProcessBobArray (0x430)."
+        },
+        {
+          "offset": "0x4E1",
+          "name": "SyncProcessPositionToBob",
+          "comment": "SyncProcessPositionToBob: copies the process's slot registers 14/15 into its BOB entry's position.\nIn: BP = process record, [0x8C4] = its BobArray entry | Out: - | Destroys: AX, BX, DI\nDetails: unless the entry is hidden ([DI+1] = 0) or of type 3 (palette fade, whose +3 is a palette index), [DI+3] = slot14 ([BP+1Fh]) and [DI+5] = slot15 ([BP+21h]) (0x4E1-0x4FA). So slots 14/15 are a process's X/Y. Called after every executed instruction (0x450)."
+        },
+        {
+          "offset": "0x5FE",
+          "name": "ExecuteGalOpcode",
+          "comment": "ExecuteGalOpcode: fetches and dispatches one .GAL instruction for the current process.\nIn: BP = process record, DS = shared | Out: - (handlers RET to ProcessBobArrayEntries, which adds 3 to [BP+1]) | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: ES = ScriptBuffer segment [0x8CA], SI = cursor [BP+1], AL = opcode byte, SI++ (0x5FE-0x60A); AL = GalOpcodeNibbleXlat[AL] = 2*(op>>4) (0x60B) and JMP through GalOpcodeTable (0x618). Instruction format: always 3 bytes = opcode byte (hi nibble = operation, lo nibble = register r) + 2 operand bytes (a word w, or nibbles). Registers: slot[n] = word [BP+3+2n], n = 0..15; slots 14/15 = X/Y of the process's BOB. Opcode 0xF_ selects GalOpTableF by its low nibble; 0xFF reads a 2nd byte for GalOpTableFF (hi nibble) / GalOpTableFFF (FF Fx, lo nibble); FF FF reads the 3rd byte for GalOpTableFFFF (hi nibble) / GalOpTableFFFFF (FF FF Fx). The full bytecode reference follows this header."
+        },
+        {
+          "offset": "0x63B",
+          "name": "GalOp_LoadCtx",
+          "kind": "jump",
+          "comment": "GalOp_LoadCtx (0x0r w): slot[r] = word at context + w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, CX, DI, SI, ES (ES left = context segment)\nDetails: DI = 2*r (0x63B-0x642), CX = w, ES:SI = GalContextPtr + w (0x644-0x650), slot[r] = ES:[SI] (0x652-0x655). The context is the caller's buffer passed to gal in ES:DI."
+        },
+        {
+          "offset": "0x659",
+          "name": "GalOp_StoreCtx",
+          "kind": "jump",
+          "comment": "GalOp_StoreCtx (0x1r w): word at context + w = slot[r].\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DI, ES (ES left = context segment; DS restored)\nDetails: BX = GalContextPtr offset + w (0x65A-0x667), DI = 2*r (0x66E-0x675), [context:BX] = slot[r] (0x67A-0x67D)."
+        },
+        {
+          "offset": "0x681",
+          "name": "GalOp_Nop",
+          "kind": "jump",
+          "comment": "GalOp_Nop (0x2_): does nothing (lone RET); the 3-byte instruction is skipped.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x682",
+          "name": "GalOp_LoadImm",
+          "kind": "jump",
+          "comment": "GalOp_LoadImm (0x3r w): slot[r] = w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: CX, DI\nDetails: 0x682-0x68E."
+        },
+        {
+          "offset": "0x692",
+          "name": "GalOp_CmpReg",
+          "kind": "jump",
+          "comment": "GalOp_CmpReg (0x4r b1 b2): compares slot[r] with slot[b1 >> 4] (signed); b1's low nibble and b2 are ignored.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+23h] = 0 equal, 1 less (slot[r] < other), 2 greater | Destroys: AX, BX, CX, DX, SI\nDetails: 0x692-0x6C6. Consumed by GalOpF_JumpIfEqual/NotEqual/Less/Greater."
+        },
+        {
+          "offset": "0x6C7",
+          "name": "GalOp_Add",
+          "kind": "jump",
+          "comment": "GalOp_Add (0x5r b1 b2): slot[r] = slot[b1>>4] + slot[b1&0Fh]; b2 ignored.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI\nDetails: 0x6C7-0x6F0."
+        },
+        {
+          "offset": "0x6F4",
+          "name": "GalOp_Sub",
+          "kind": "jump",
+          "comment": "GalOp_Sub (0x6r b1 b2): slot[r] = slot[b1>>4] - slot[b1&0Fh]; b2 ignored.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI\nDetails: 0x6F4-0x71D (continues at loc_71B, which only exists as a separate entry because Ghidra had misread the head as data)."
+        },
+        {
+          "offset": "0x71B",
+          "kind": "jump",
+          "comment": "Fall-through continuation of GalOp_Sub (0x6F4) (target of GalOpcodeTable slot 6); the head of that handler is covered by Ghidra's misread 2-byte table items, which the pipeline only clears per item, so traversal from the table entry stops at the first remaining item. This offset is the first instruction start after the last Ghidra item (linear decode from the handler start)."
+        },
+        {
+          "offset": "0x721",
+          "name": "GalOp_CmpImm",
+          "kind": "jump",
+          "comment": "GalOp_CmpImm (0x7r w): compares slot[r] with the signed immediate w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+23h] = 0 equal, 1 less, 2 greater | Destroys: AX, BX, DX, SI\nDetails: 0x721-0x748."
+        },
+        {
+          "offset": "0x749",
+          "name": "GalOp_NoYield",
+          "kind": "jump",
+          "comment": "GalOp_NoYield (0x8_): keep executing this process without yielding.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: NoYield [0x8C7] = 1 | Destroys: -\nDetails: with [0x8C7] = 1 ProcessBobArrayEntries re-runs the same record at once (0x480-0x485) instead of moving to the next process, so the following instructions run in the same pass until GalOp_Yield or GalOpFFFFF_EndProcess clears the flag. (Earlier notes called this WAIT; it is the opposite.)"
+        },
+        {
+          "offset": "0x74F",
+          "name": "GalOp_Yield",
+          "kind": "jump",
+          "comment": "GalOp_Yield (0x9_): return to one-instruction-per-pass scheduling.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: NoYield [0x8C7] = 0 | Destroys: -"
+        },
+        {
+          "offset": "0x755",
+          "name": "GalOp_Mul",
+          "kind": "jump",
+          "comment": "GalOp_Mul (0xAr b1 b2): slot[r] = slot[b1>>4] * slot[b1&0Fh] (IMUL, low word); b2 ignored.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI\nDetails: 0x755-0x781."
+        },
+        {
+          "offset": "0x785",
+          "name": "GalOp_Div",
+          "kind": "jump",
+          "comment": "GalOp_Div (0xBr b1 b2): slot[r] = slot[b1>>4] / slot[b1&0Fh] (CWD/IDIV, quotient); b2 ignored. No zero check.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI\nDetails: 0x785-0x7B2."
+        },
+        {
+          "offset": "0x7B6",
+          "name": "GalOp_CallNamed",
+          "kind": "jump",
+          "comment": "GalOp_CallNamed (0xC_ \"name\" 00 x x): calls a kernel public routine looked up by name.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] = address of the first NUL at or after cursor+2 | Destroys: AX, CX, DX, DI (+ callee)\nDetails: CheckPublic (L2.EXE, name reloc at 0x7C0) with DS:SI = the NUL-terminated name that starts right after the opcode byte (0x7BB-0x7BF); if found (CF clear) CALL FAR [ES:DI] (0x7CF). The callee's DS:SI is meant to be GalContextPtr, but `mov ds,[8CEh]` (0x7C7) comes before `mov si,[8D0h]` (0x7CB), so SI is read from the CONTEXT segment at GAL's shared offset 8D0h - correct only because L2.RKO's context block (DS:GALData) lives in the shared segment. Then the cursor scan (0x7D6-0x7DD) increments SI before the first test, so it starts at cursor+2: the cursor ends on the name's NUL, or for an empty name (NUL right after the opcode) on the next NUL further on. After the caller's +3 execution continues 3 bytes past that NUL: a variable-length instruction of opcode + name + 00 + 2 filler bytes."
+        },
+        {
+          "offset": "0x7E1",
+          "name": "GalOp_DispatchF",
+          "kind": "jump",
+          "comment": "GalOp_DispatchF (0xFn ...): second-level dispatch on the opcode's low nibble.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX\nDetails: AX = 2*(opcode & 0Fh), JMP CS:[GalOpTableF + AX] (0x7E1-0x7F0)."
+        },
+        {
+          "offset": "0x813",
+          "name": "GalOpF_Jump",
+          "kind": "jump",
+          "comment": "GalOpF_Jump (0xF0 w): relative jump - next instruction = this instruction's address + 3 + w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] += w | Destroys: AX\nDetails: 0x813-0x816; the caller then adds 3."
+        },
+        {
+          "offset": "0x81A",
+          "name": "GalOpF_Call",
+          "kind": "jump",
+          "comment": "GalOpF_Call (0xF1 w): subroutine call - pushes this instruction's address and jumps like GalOpF_Jump.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: return slot written, [BP+1] += w | Destroys: AX, CX, DI, SI\nDetails: scans the 5-word call stack at [BP+27h] from index 4 down to 0 for a zero word (0x81D-0x82D; push goes to the highest free index), stores SI-1 = the instruction's own address there (0x832-0x833) and adds w (0x836-0x83A). If all 5 are used, jumps to GalOp_InvalidOpcodeTrap (0x82F) without calling. GalOpFFFFF_Return pops the lowest non-zero entry, so nesting is LIFO. A call whose own address (cursor) is 0 pushes 0, which reads as a free slot."
+        },
+        {
+          "offset": "0x83E",
+          "name": "GalOpF_JumpIfEqual",
+          "kind": "jump",
+          "comment": "GalOpF_JumpIfEqual (0xF2 w): relative jump when the last compare result [BP+23h] = 0.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] += w if taken | Destroys: AX\nDetails: 0x83E-0x847."
+        },
+        {
+          "offset": "0x84B",
+          "name": "GalOpF_JumpIfNotEqual",
+          "kind": "jump",
+          "comment": "GalOpF_JumpIfNotEqual (0xF7 w): relative jump when [BP+23h] != 0.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] += w if taken | Destroys: AX\nDetails: 0x84B-0x854."
+        },
+        {
+          "offset": "0x858",
+          "name": "GalOpF_JumpIfLess",
+          "kind": "jump",
+          "comment": "GalOpF_JumpIfLess (0xF3 w): relative jump when [BP+23h] = 1 (less).\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] += w if taken | Destroys: AX\nDetails: 0x858-0x861."
+        },
+        {
+          "offset": "0x865",
+          "name": "GalOpF_JumpIfGreater",
+          "kind": "jump",
+          "comment": "GalOpF_JumpIfGreater (0xF4 w): relative jump when [BP+23h] = 2 (greater).\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: [BP+1] += w if taken | Destroys: AX\nDetails: 0x865-0x86E."
+        },
+        {
+          "offset": "0x872",
+          "name": "GalOpF_Spawn",
+          "kind": "jump",
+          "comment": "GalOpF_Spawn (0xF5 w): starts a new process.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: new record: id, state 4, cursor | Destroys: AX, BX, CX, DI\nDetails: searches the records after the current one (BX = BP + 32h*k, AL = own id + k) for state [BX+24h] = 0 (0x879-0x881); gives up through GalOp_InvalidOpcodeTrap once AX reaches 1Fh (0x883-0x888) - tested after the state check and on the 16-bit counter, so a free record is still taken at id 1Fh, and a process whose own id is already >= 1Fh only stops at a free record (or after AX wraps). The found record gets id byte [BX] = AL and state 4 (0x88D-0x88F), and cursor [BX+1] = ScriptBuffer offset [0x8C8] + the word stored at (this instruction + 3 + w) in the script (0x893-0x8A3) - i.e. w points at a table word holding the new process's start offset relative to the buffer. Slots and call stack of the new record are not cleared. Records are linked to BobArray entries by index (process i <-> BOB i)."
+        },
+        {
+          "offset": "0x8A7",
+          "name": "GalOpF_SetDrawPriority",
+          "kind": "jump",
+          "comment": "GalOpF_SetDrawPriority (0xF6 id pos): moves BOB id to position pos of the draw-order list and binds the current BOB to this process.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: IdPriorityList updated, BobArray[current].owner = own id | Destroys: AX, BX, CX, DX, SI, DI\nDetails: removes id from the first 32 bytes of IdPriorityList (overwritten with 0FFh; 0x8B2-0x8BF - if id is not found the loop leaves DI one past the end and list byte 20h is overwritten with 0FFh instead), then stores it at index pos, shifting the bytes from pos up to and including the next 0FFh one place right if pos is occupied (0x8C2-0x8E7; the scan is unbounded, and the byte after that 0FFh is overwritten). Finally the current BobArray entry ([0x8C4]) byte +0 = the process id [BP+0] (0x8E9-0x8F0). RenderFrame draws in list order."
+        },
+        {
+          "offset": "0x8F3",
+          "name": "GalOpF_FadeToPalette",
+          "kind": "jump",
+          "comment": "GalOpF_FadeToPalette (0xF8 w): turns this process's BOB into a palette fade towards palette w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: BOB: visible, type 3, +3 = w | Destroys: AX, SI\nDetails: [0x8C4] entry: +1 = 1, +2 = 3, +5 = 40h, +3 = w (0x8F3-0x906). DrawBobPaletteFade then fades over the following frames to L2PI palette w and hides the BOB when done. (+5 is overwritten with 20h by the fade.)"
+        },
+        {
+          "offset": "0x90A",
+          "name": "GalOpF_ShowText",
+          "kind": "jump",
+          "comment": "GalOpF_ShowText (0xF9 w): turns this process's BOB into text message w.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: BOB: visible, type 1 | Destroys: AX, SI\nDetails: [0x8C4] entry: +8..+0Fh = 0, +1 = 1, +2 = 1, +8 = w (L2TI index), +0Ah = BP+3 = this process's slot array (0x90A-0x933), which DrawBobText passes to BOBFontDraw as the argument pointer for '%' format codes."
+        },
+        {
+          "offset": "0x937",
+          "name": "GalOpF_SetScrollWorld",
+          "kind": "jump",
+          "comment": "GalOpF_SetScrollWorld (0xFA w): reconfigures BOB world 2 (the scrolling view) from four registers.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: WorldOpenParams2 updated, world re-opened | Destroys: AX, BX, CX, DI (+ BOBWorldOpen)\nDetails: with w's nibbles n3 n2 n1 n0 (n0 = low nibble of byte 1): width = slot[n3], height = slot[n2], origin x = -slot[n1], origin y = -slot[n0] into WorldOpenParams2 +0/+2/+6/+8 (0x937-0x98D); then BOBWorldOpen(AL=2: re-initialise existing handle CX = [0x15A6], BX = GalBobSystem, SI = WorldOpenParams2) (0x992-0x99F; BOBWorldOpen name reloc at 0x9A0)."
+        },
+        {
+          "offset": "0x9A7",
+          "name": "GalOpF_SetMouseBox",
+          "kind": "jump",
+          "comment": "GalOpF_SetMouseBox (0xFB w): limits the mouse to a box and centres it.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI\nDetails: INT 33h AX=7 with CX = 2*slot[n0], DX = slot[n1]; AX=8 with CX = 2*slot[n2], DX = slot[n3]; AX=4 (set position) with CX = (slot[n0]-slot[n1])/2 + slot[n1], DX = (slot[n2]-slot[n3])/2 + slot[n3] (0x9A7-0xA0C). Only the CX value of each range is doubled (mouse coordinates are halved when read, 0x4CD), so either the scripts pass the max in n0/n2 or the unscaled DX is an original slip."
+        },
+        {
+          "offset": "0xA0F",
+          "name": "GalOpF_CopyBackgroundRect",
+          "kind": "jump",
+          "comment": "GalOpF_CopyBackgroundRect (0xFC w): restores a rectangle of the background page onto the draw page.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI (+ BOBBitmapCopy)\nDetails: CopyBackgroundRect (far call 0xA56) with AX = x = slot[n1], BX = y = slot[n0], CX = width = slot[n3], DX = height = slot[n2] (0xA0F-0xA52)."
+        },
+        {
+          "offset": "0xA5F",
+          "name": "GalOpF_DrawChar",
+          "kind": "jump",
+          "comment": "GalOpF_DrawChar (0xFD w): draws one character through the text renderer.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: AX, BX, CX, DX, DI, ES (+ DrawTextString)\nDetails: GalCharTextCommand: box x = slot[n1], box y = slot[n0], box width = slot[n3], character = low byte of slot[n2] (0xA5F-0xAAC); DrawTextString(ES:SI = DS:0x8D5, AX = slot[n1], BX = slot[n0], CX = slot[n2]) (0xAB0-0xAB5). CX - the full slot[n2] word whose low byte is the character - is passed on to BOBFontDraw as the world handle."
+        },
+        {
+          "offset": "0xABB",
+          "name": "GalOpF_DispatchFF",
+          "kind": "jump",
+          "comment": "GalOpF_DispatchFF (0xFF b ...): third-level dispatch on the high nibble of the 2nd instruction byte.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: SI = cursor+2 | Destroys: AX, BX\nDetails: AL = ES:[SI], SI++, XLAT GalOpcodeNibbleXlat, JMP through GalOpTableFF (0xABB-0xACC)."
+        },
+        {
+          "offset": "0xAEF",
+          "name": "GalOpFF_Xor",
+          "kind": "jump",
+          "comment": "GalOpFF_Xor (0xFF 0x2a 0xcb): slot[a] = slot[c] XOR slot[b].\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. 0xAEF-0xB1C."
+        },
+        {
+          "offset": "0xB20",
+          "name": "GalOpFF_And",
+          "kind": "jump",
+          "comment": "GalOpFF_And (0xFF 0x3a 0xcb): slot[a] = slot[c] AND slot[b].\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. 0xB20-0xB4D."
+        },
+        {
+          "offset": "0xB51",
+          "name": "GalOpFF_Or",
+          "kind": "jump",
+          "comment": "GalOpFF_Or (0xFF 0x4a 0xcb): slot[a] = slot[c] OR slot[b].\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. 0xB51-0xB7E."
+        },
+        {
+          "offset": "0xB82",
+          "name": "GalOpFF_Shl",
+          "kind": "jump",
+          "comment": "GalOpFF_Shl (0xFF 0x5a 0xcb): slot[a] = slot[c] << b (b is the literal nibble).\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. The shift count is DL = the nibble b itself, not slot[b] (mov cl,dl / shl bx,cl at 0xBA4-0xBA6) - correcting the earlier \"variable-count\" reading."
+        },
+        {
+          "offset": "0xBB0",
+          "name": "GalOpFF_Shr",
+          "kind": "jump",
+          "comment": "GalOpFF_Shr (0xFF 0x6a 0xcb): slot[a] = slot[c] >> b (logical, b is the literal nibble).\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. Shift count CL = DL = nibble b (0xBD2-0xBD4); the body continues at loc_BCF, a separate entry only because Ghidra had misread the head as data."
+        },
+        {
+          "offset": "0xBCF",
+          "kind": "jump",
+          "comment": "Fall-through continuation of GalOpFF_Shr (0xBB0) (target of GalOpTableFF slot 6); the head of that handler is covered by Ghidra's misread 2-byte table items, which the pipeline only clears per item, so traversal from the table entry stops at the first remaining item. This offset is the first instruction start after the last Ghidra item (linear decode from the handler start)."
+        },
+        {
+          "offset": "0xBDE",
+          "name": "GalOpFF_Neg",
+          "kind": "jump",
+          "comment": "GalOpFF_Neg (0xFF 0x7a 0xcb): slot[a] = -slot[c]; b unused.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: SI -= 2; a = low nibble of byte 2 (ES:[SI+1]), byte 3 (ES:[SI+2]) = c<<4 | b. 0xBDE-0xC03."
+        },
+        {
+          "offset": "0xC07",
+          "name": "GalOpFF_DispatchFFF",
+          "kind": "jump",
+          "comment": "GalOpFF_DispatchFFF (0xFF 0xFx ...): fourth-level dispatch on the low nibble x of byte 2.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX\nDetails: AL = ES:[SI-1] & 0Fh, JMP through GalOpTableFFF (0xC07-0xC16). Operand = byte 3."
+        },
+        {
+          "offset": "0xC39",
+          "name": "GalOpFFF_SetBobRowCopyMode",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetBobRowCopyMode (0xFF 0xF0 v): current BOB +0Dh = v.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, SI\nDetails: 0xC39-0xC46. DrawBobSprite copies +0Dh into SpriteDrawParams.rowCopyAlt (BOBDraw param +0Eh, 0x169D/0x16BD), which makes BOBS256 use SpriteRowCopyRoutineAlt instead of SpriteRowCopyRoutine."
+        },
+        {
+          "offset": "0xC4A",
+          "name": "GalOpFFF_StoreCtxIndirect",
+          "kind": "jump",
+          "comment": "GalOpFFF_StoreCtxIndirect (0xFF 0xF1 v<<4|o): word at context + slot[o] = slot[v].\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DI, SI, ES\nDetails: reads byte 3 at ES:[SI] (0xC4E), ES:SI = GalContextPtr + slot[o] (0xC5D-0xC69), store slot[v] (0xC6B-0xC72). Register-addressed twin of GalOp_StoreCtx."
+        },
+        {
+          "offset": "0xC76",
+          "name": "GalOpFFF_SetPaletteColourCount",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetPaletteColourCount (0xFF 0xF2 n): number of colours used by palette fades/uploads = n (0 = 256).\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: [0x647] = n | Destroys: AX, DI\nDetails: writes byte 6 of BobArray entry 0 (0x641+6, 0xC7F-0xC82); that byte is read as the colour count by RequestPageFlip (0x1596) and DrawBobPaletteFade (0x1797, 0x180B)."
+        },
+        {
+          "offset": "0xC86",
+          "name": "GalOpFFF_SetTextColour",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetTextColour (0xFF 0xF3 c): sets the low byte of the text colour word to c.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, ES (+ DrawTextString)\nDetails: GalColourTextCommand byte 1 = c (0xC8F), then DrawTextString(ES:SI = DS:0x8E0) (0xC92-0xC97), whose control code 8 copies the word at 0x8E1 (c, high byte 0FFh) into FontDrawParams.colour. AX = c (0xC89-0xC8B), BX = 0C1Fh (left over from GalOpFF_DispatchFFF's table address), CX/DX are whatever the caller had. The command string ends at 0x8E3 = low byte of ScrollOffset, so a non-zero scroll offset would be read as further text."
+        },
+        {
+          "offset": "0xC9D",
+          "name": "GalOpFFF_Sleep",
+          "kind": "jump",
+          "comment": "GalOpFFF_Sleep (0xFF 0xF4 n): suspends this process for n passes.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: [BP+25h] = n, state [BP+24h] = 1 | Destroys: AX\nDetails: 0xC9D-0xCA9; AdvanceBobEntryTimer counts [BP+25h] down and sets the state back to 4 at 0. n = 0 wraps to 65536 passes."
+        },
+        {
+          "offset": "0xCAE",
+          "name": "GalOpFFF_ShowSprite",
+          "kind": "jump",
+          "comment": "GalOpFFF_ShowSprite (0xFF 0xF5 n): turns this process's BOB into animated sprite n.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: BOB: visible, type 0, animation n | Destroys: AX, SI\nDetails: [0x8C4] entry: +8..+0Fh = 0, +2 = 0 (type 0), +0Ch = n (L2SI index), +1 = 1 (0xCB5-0xCD9). DrawBobSprite starts the animation on the next frame."
+        },
+        {
+          "offset": "0xCDE",
+          "name": "GalOpFFF_ResumeProcess",
+          "kind": "jump",
+          "comment": "GalOpFFF_ResumeProcess (0xFF 0xF9 n): resumes suspended process n.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, DX, DI\nDetails: record = ProcessArray + 32h*n (mul + 'add ax,0' with a reloc to shared 0, 0xCE5-0xCED); state 2 -> 4 (0xCEF-0xCF5). Pairs with GalOpFFFFF_Suspend. n is not range-checked (up to 255)."
+        },
+        {
+          "offset": "0xCFA",
+          "name": "GalOpFFF_KillProcess",
+          "kind": "jump",
+          "comment": "GalOpFFF_KillProcess (0xFF 0xFA n): stops process n (state = 0).\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, SI\nDetails: 0xCFD-0xD0A. Its id byte stays, so the scheduler keeps walking past it; its BOB is not hidden. n is not range-checked (up to 255, i.e. records past the 32-entry array)."
+        },
+        {
+          "offset": "0xD0F",
+          "name": "GalOpFFF_SetFrameDelay",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetFrameDelay (0xFF 0xFB n): sets the frame time in timer ticks (0 = stop rendering).\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: FrameDelay [0x8C6] = n, PageFlipPending [0x954] = (n == 0) | Destroys: AX\nDetails: 0xD0F-0xD24. ProcessBobArray only calls RenderFrame while [0x8C6] != 0, and RenderFrame waits for TimerTick >= [0x8C6]."
+        },
+        {
+          "offset": "0xD2B",
+          "name": "GalOpFFF_LoadCtxIndirect",
+          "kind": "jump",
+          "comment": "GalOpFFF_LoadCtxIndirect (0xFF 0xFC d<<4|o): slot[d] = word at context + slot[o].\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DI, SI, ES\nDetails: 0xD2B-0xD53; register-addressed twin of GalOp_LoadCtx."
+        },
+        {
+          "offset": "0xD57",
+          "name": "GalOpFFF_SetScrollOffset",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetScrollOffset (0xFF 0xFD n): ScrollOffset [0x8E3] = n.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX\nDetails: 0xD57-0xD5E. FlipDisplayStartAddress adds it to the CRTC start address at each flip (0x1AAB): a hardware scroll/shake of n bytes (4n pixels)."
+        },
+        {
+          "offset": "0xD63",
+          "name": "GalOpFFF_SetTextMessage",
+          "kind": "jump",
+          "comment": "GalOpFFF_SetTextMessage (0xFF 0xFE b<<4|a): overwrites text message slot[b] with a 24-character string from the context.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: - | Destroys: AX, BX, CX, DX, DI, SI, ES\nDetails: source = context + slot[a] (0xD80-0xD89); destination = the L2TI entry slot[b] (word at [0x2406] + 2*slot[b] in text segment [0x1DCA]) (0xD8B-0xD99); writes 05h (DrawTextString's centre code), 24 bytes (REP MOVSB) and a NUL (0xD9C-0xDA6). The REP MOVSB (0xDA4) copies from DS:SI, not from the context segment: ES was loaded with the context segment at 0xD83 but is reloaded with the text segment at 0xD97, and DS is never changed - so the source is the shared segment at context offset + slot[a], right only because L2.RKO's context block lives in the shared segment."
+        },
+        {
+          "offset": "0xDAB",
+          "name": "GalOpFFF_DispatchFFFF",
+          "kind": "jump",
+          "comment": "GalOpFFF_DispatchFFFF (0xFF 0xFF b): fifth-level dispatch on the high nibble of byte 3.\nIn: BP = process record, ES = script segment, SI = cursor+2 (byte after the 2nd opcode byte) | Out: SI = cursor+3 | Destroys: AX, BX\nDetails: AL = ES:[SI], SI++, XLAT GalOpcodeNibbleXlat, JMP through GalOpTableFFFF (0xDAB-0xDBC)."
+        },
+        {
+          "offset": "0xDDF",
+          "name": "GalOpFFFF_ShowTextReg",
+          "kind": "jump",
+          "comment": "GalOpFFFF_ShowTextReg (0xFF 0xFF 0x2r): like GalOpF_ShowText with message = slot[r].\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: BOB: visible, type 1, +0Ah = slot array | Destroys: AX, DI, SI\nDetails: 0xDDF-0xE14 (continued at loc_DF7, split only because of an old Ghidra data item)."
+        },
+        {
+          "offset": "0xDF7",
+          "kind": "jump",
+          "comment": "Fall-through continuation of handler 0xDDF (target of GalExt15_15_15OpcodeTable slot 2); the head of that handler is covered by Ghidra's misread 2-byte table items, which the pipeline only clears per item, so traversal from the table entry stops at the first remaining item. This offset is the first instruction start after the last Ghidra item (linear decode from the handler start)."
+        },
+        {
+          "offset": "0xE18",
+          "name": "GalOpFFFF_ShowSpriteReg",
+          "kind": "jump",
+          "comment": "GalOpFFFF_ShowSpriteReg (0xFF 0xFF 0x1r): like GalOpFFF_ShowSprite with animation = low byte of slot[r].\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: BOB: visible, type 0 | Destroys: AX, DI, SI\nDetails: 0xE18-0xE46."
+        },
+        {
+          "offset": "0xE4B",
+          "name": "GalOpFFFF_SetAnimFrame",
+          "kind": "jump",
+          "comment": "GalOpFFFF_SetAnimFrame (0xFF 0xFF 0x3r): restarts this BOB's animation at frame slot[r].\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: BOB +0Ah = frame count, +8 = frame pointer | Destroys: AX, BX, DI, SI\nDetails: looks up animation [BOB+0Ch] in the L2SI table ([0x1DC6]:[0x1DC8]), BOB +0Ah = its frame count, +8 = address of its first frame word + 2*slot[r] (0xE5A-0xE81). The count is not reduced by the start frame. (Not a loader-callback table: [0x1DC8] is the L2SI table offset.)"
+        },
+        {
+          "offset": "0xE86",
+          "name": "GalOpFFFF_StampCtxImage",
+          "kind": "jump",
+          "comment": "GalOpFFFF_StampCtxImage (0xFF 0xFF 0x4r): draws an image described in the context onto the background page at the process position.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX, BX, CX, DX, DI (+ BOBDraw)\nDetails: BOBDraw (name reloc at 0xEB1) with DS:SI = context + slot[r] (a 9-word BOBDraw parameter block in the caller's buffer), BX = GalBobSystem, AX = world [0x1596] (world 1 = background bitmap), CX/DX = slot14/slot15, BP = 0 (no clipping) (0xE86-0xEB0). The image becomes part of the background that dirty-cell restores copy from."
+        },
+        {
+          "offset": "0xEB9",
+          "name": "GalOpFFFF_FadeToPaletteReg",
+          "kind": "jump",
+          "comment": "GalOpFFFF_FadeToPaletteReg (0xFF 0xFF 0x5r): like GalOpF_FadeToPalette with palette = slot[r].\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: BOB: visible, type 3 | Destroys: AX, DI, SI\nDetails: also sets BOB +6 = 20h (0xEB9-0xEDB). Nothing reads +6 of a fade BOB, except that BobArray[0]+6 is PaletteColourCount (0x647): when process 0 runs this opcode, later fades and uploads use only 32 colours (likely an unintended side effect)."
+        },
+        {
+          "offset": "0xEE0",
+          "name": "GalOpFFFF_SetDisplayMode",
+          "kind": "jump",
+          "comment": "GalOpFFFF_SetDisplayMode (0xFF 0xFF 0x6n): sets SessionActiveFlag [0x8E5] and DirtyRestoreFlag [0x8D4] to the literal nibble n.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX\nDetails: 0xEE0-0xEEB. [0x8E5] != 0 enables page flipping in VBlankISR and the Escape abort; [0x8D4] != 0 makes RenderFrame restore dirty cells from the background page."
+        },
+        {
+          "offset": "0xEEF",
+          "name": "GalOpFFFF_DispatchFFFFF",
+          "kind": "jump",
+          "comment": "GalOpFFFF_DispatchFFFFF (0xFF 0xFF 0xFx): sixth-level dispatch on the low nibble x of byte 3.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX, BX\nDetails: AL = ES:[SI-1] & 0Fh, JMP through GalOpTableFFFFF (0xEEF-0xEFE). All 16 slots are reachable (earlier notes said only slot 15)."
+        },
+        {
+          "offset": "0xF21",
+          "name": "GalOpFFFFF_SavePalette",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_SavePalette (0xFF 0xFF 0xF0): reads all 256 DAC colours into SavedPalette (0x20D5).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX, CX, DX, DI, ES\nDetails: ReadPaletteFromDac with CX = 0 (0xF21-0xF28)."
+        },
+        {
+          "offset": "0xF2E",
+          "name": "GalOpFFFFF_SetBobDrawMode3",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_SetBobDrawMode3 (0xFF 0xFF 0xF2): current BOB draw mode +7 = 3 (world 0, no dirty tracking).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xF2E-0xF32; modes are interpreted by DrawBobSprite/DrawBobText."
+        },
+        {
+          "offset": "0xF37",
+          "name": "GalOpFFFFF_Nop",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_Nop (0xFF 0xFF 0xF4): does nothing (lone RET).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: -\nDetails: Slot 4 of GalOpTableFFFFF."
+        },
+        {
+          "offset": "0xF38",
+          "name": "GalOpFFFFF_DrawOwnBobNow",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_DrawOwnBobNow (0xFF 0xFF 0xF3): draws this process's BOB immediately.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX, BX, CX, DX, DI (+ DrawBobEntry)\nDetails: DI = BobArray + 16*id (0xF3E-0xF48); FrameDelay is zeroed while waiting for PageFlipPending to clear, then DrawBobEntry (far call 0xF56) and FrameDelay is restored (0xF38-0xF5E)."
+        },
+        {
+          "offset": "0xF62",
+          "name": "GalOpFFFFF_Suspend",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_Suspend (0xFF 0xFF 0xF5): suspends this process (state 4 -> 2) until GalOpFFF_ResumeProcess.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: -\nDetails: 0xF62-0xF68."
+        },
+        {
+          "offset": "0xF6D",
+          "name": "GalOpFFFFF_Return",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_Return (0xFF 0xFF 0xF6): returns from a GalOpF_Call.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: AX, CX, DI\nDetails: scans the call stack [BP+27h] from index 0 upwards for the first non-zero word (0xF6D-0xF7E), sets the cursor to it (the call instruction's address; the caller's +3 then continues after the call) and clears the entry (0xF82-0xF88). Empty stack -> GalOp_InvalidOpcodeTrap (0xF80)."
+        },
+        {
+          "offset": "0xF8E",
+          "name": "GalOpFFFFF_SetBobDrawMode2",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_SetBobDrawMode2 (0xFF 0xFF 0xF7): current BOB draw mode = 2 (drawn through scroll world 2).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xF8E-0xF92."
+        },
+        {
+          "offset": "0xF97",
+          "name": "GalOpFFFFF_WaitFlip",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_WaitFlip (0xFF 0xFF 0xF8): requests a page flip and busy-waits until VBlankISR has done it.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: -\nDetails: PageFlipPending = 1, loop while != 0 (0xF97-0xFA6)."
+        },
+        {
+          "offset": "0xFA9",
+          "name": "GalOpFFFFF_SetBobDrawMode0",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_SetBobDrawMode0 (0xFF 0xFF 0xF9): current BOB draw mode = 0 (world 0, dirty-tracked).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFA9-0xFAD."
+        },
+        {
+          "offset": "0xFB2",
+          "name": "GalOpFFFFF_SetBobDrawMode1",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_SetBobDrawMode1 (0xFF 0xFF 0xFA): current BOB draw mode = 1 (drawn on the background bitmap and the display).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFB2-0xFB6."
+        },
+        {
+          "offset": "0xFBB",
+          "name": "GalOpFFFFF_RestartAnim",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_RestartAnim (0xFF 0xFF 0xFB): current BOB frame pointer +8 = 0, so DrawBobSprite restarts its animation.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFBB-0xFBF."
+        },
+        {
+          "offset": "0xFC5",
+          "name": "GalOpFFFFF_FreezeBob",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_FreezeBob (0xFF 0xFF 0xFC): current BOB visible state 1 -> 2 (drawn but not animated).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFC5-0xFCF; DrawBobSprite skips the frame advance when +1 = 2 (0x15D9)."
+        },
+        {
+          "offset": "0xFD4",
+          "name": "GalOpFFFFF_UnfreezeBob",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_UnfreezeBob (0xFF 0xFF 0xFD): current BOB visible state 2 -> 1.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFD4-0xFDE."
+        },
+        {
+          "offset": "0xFE3",
+          "name": "GalOpFFFFF_HideBob",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_HideBob (0xFF 0xFF 0xFE): current BOB visible state = 0 (RenderFrame skips it).\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: DI\nDetails: 0xFE3-0xFE7."
+        },
+        {
+          "offset": "0xFEC",
+          "name": "GalOpFFFFF_EndProcess",
+          "kind": "jump",
+          "comment": "GalOpFFFFF_EndProcess (0xFF 0xFF 0xFF): ends this process (state 0) and clears NoYield.\nIn: BP = process record, ES = script segment, SI = cursor+3 | Out: - | Destroys: -\nDetails: 0xFEC-0xFF0. Ending process 0 ends the whole gal() run (ProcessBobArray loop condition)."
+        },
+        {
+          "offset": "0xFF6",
+          "name": "GalOp_InvalidOpcodeTrap",
+          "kind": "entry",
+          "comment": "GalOp_InvalidOpcodeTrap: target of every unused opcode slot (all six tables) and of call-stack over/underflow.\nIn: BP = process record (ProcessArray), ES = script segment, SI = cursor+1 (byte after the opcode) | Out: - | Destroys: flags\nDetails: SetAttributeRegister with BX = 0411h (overscan colour = 4, a red border) (0xFF6-0xFFA) and returns to ProcessBobArrayEntries via the RET at 0x1025 - the instruction is skipped like any other. Reached from GalOpcodeTable slots 13/14 (opcodes 0xD_/0xE_), GalOpTableF slot 14 (0xFE), GalOpF_Call (0x82F) / GalOpF_Spawn (0x888) / GalOpFFFFF_Return (0xF80) error paths and all unused deeper slots."
+        },
+        {
+          "offset": "0x1000",
+          "name": "SetAttributeRegister",
+          "comment": "SetAttributeRegister: writes one VGA Attribute Controller register.\nIn: BL = register index, BH = value | Out: - | Destroys: flags\nDetails: reads the input status port (BIOS 0040:0063 + 6) to reset the index/data flip-flop, OUT 3C0h BL, BH, re-reads status and writes 20h to 3C0h to re-enable video (0x1003-0x1020). Only caller: GalOp_InvalidOpcodeTrap with BX = 0411h (overscan colour 4 = red border). Falls into the RET at 0x1025."
+        },
+        {
+          "offset": "0x1026",
+          "name": "InstallKeyboardISR",
+          "comment": "InstallKeyboardISR: hooks INT 09h with KeyboardISR.\nIn: DS = shared | Out: - | Destroys: AX, BX, DX\nDetails: CLI, INT 21h AX=3509h -> old vector saved to OldInt09Vector [0x8E8]/[0x8EA] (0x102E-0x1032), INT 21h AX=2509h with DS:DX = CS:1052h (0x1036-0x1040), STI, RETF. Called by gal (0x3C3). (Old Ghidra notes calling this a FindFirst sequence are wrong.)"
+        },
+        {
+          "offset": "0x1046",
+          "name": "RestoreKeyboardISR",
+          "comment": "RestoreKeyboardISR: restores the INT 09h vector saved by InstallKeyboardISR.\nIn: DS = shared | Out: - | Destroys: AX, DX\nDetails: INT 21h AX=2509h with DS:DX = [0x8E8] (0x1047-0x104E), RETF. Called by gal (0x3DD)."
+        },
+        {
+          "offset": "0x1052",
+          "name": "KeyboardISR",
+          "kind": "entry",
+          "comment": "INT 09h handler: installed by sub_1026 via `mov dx,1052h / mov ax,2509h / int 21h` with DS=CS (0x103A-0x1040); old vector saved at shared 0x8E8 and restored by sub_1046. Body reads port 60h, acks the keyboard via port 61h, updates a key bitmask at shared 0x8EC and a scancode->ASCII XLAT result at 0x8EE, EOIs the PIC (out 20h,20h) and IRETs at 0x10B6. The `mov ax,2` at 0x1056 carries a mode-0 (segment) simple relocation at 0x1057."
+        },
+        {
+          "offset": "0x10B8",
+          "name": "InitLevelSession",
+          "comment": "InitLevelSession: sets up graphics, font, background and (optionally) sprite data for a gal() run.\nIn: BX = background index, CL = GalModeFlags, DX = GfxIff index, DS = shared | Out: - (errors JMPF ErrorHandler) | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: PageFlipPending = 0; opens \"font.dat\" (FontFileName 0x23D6) via raw INT 21h, AllocMem 4650h bytes (handle [0x23E3], pointer [0x23DF]/[0x23E1]), reads 4650h bytes, closes - then opens and reads the same file a second time into the same buffer (0x1122-0x1150; redundant). BOBInit on GalBobSystem 0x958 with 2 bitmaps/3 worlds/1 routine/1 font (0x1159-0x1168); BOBBitmapOpen(BitmapOpenParams0) -> [0x1566],[0x157C]; BOBWorldOpen(WorldOpenParams0) -> [0x159C],[0x1586]; BOBBitmapOpen(BitmapOpenParams1) -> [0x1576],[0x158C]; BOBWorldOpen(WorldOpenParams1) -> [0x1596]; BOBWorldOpen(WorldOpenParams2) -> [0x15A6] (0x116D-0x11E6). DisplayPageOffsets = 3E80h/0, both CellMaps = 1 (dirty) (0x11E9-0x11FF). OpenFontResource(font buffer) (0x120A), LoadAndDrawBitmapResource(BX) (0x1210); if CL bit0: AllocConfiguredBuffers, LoadStyle(DX) (0x121E/0x1223). Then far pointers to the L2SI table (sprite buffer [0x23F0] + [0x2400]) -> [0x1DC6]/[0x1DC8], L2TI table (text buffer [0x23F2] + [0x2406]) -> [0x1DCA]/[0x1DCC], L2PI table (palette buffer [0x23F4] + [0x240C]) -> [0x1DCE]/[0x1DD0] (0x1228-0x1296); reads the DAC into WorkPalette (0x129A-0x12A1) and installs VBlankISR via SetVBInterrupt (AX=1A64h, DX=CS, 0x12AA-0x12AF). RETF."
+        },
+        {
+          "offset": "0x12B5",
+          "name": "LoadAndDrawBitmapResource",
+          "comment": "LoadAndDrawBitmapResource: loads a 320x200 planar background screen and draws it to the background page.\nIn: BX = BackgroundScreenFileNames index (0 = none, returns at once), DS = shared | Out: - (errors JMPF ErrorHandler) | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: walks the name table at CS:0x1358 (index 1 = first name, 0x12BD-0x12CE), OpenFile (cache-aware, DX:SI = CS:name), AllocMem 0FA00h, pointer -> FullScreenDrawParams.pixels [0x15C4]/[0x15C6], ReadBytes 0FA00h, CloseFile, then BOBDraw(AX = [0x1576], CX=DX=BP=0 (no clipping), SI = FullScreenDrawParams) (0x1336-0x1345); [0x1576] is BitmapOpenParams1's bitmap handle (8001h), passed where BOBDraw expects a world handle - it works because BOBS256 masks the tag and world 1 (WorldOpenParams1) is the one on bitmap 1 and FreeMem. Called from InitLevelSession (0x1210)."
+        },
+        {
+          "offset": "0x14BF",
+          "name": "FadePaletteToBlack",
+          "kind": "entry",
+          "comment": "FadePaletteToBlack (unreferenced): fades WorkPalette to black, 2 steps per tick.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: no caller (no CALLF/word 0x14BF anywhere); boundaries fixed by the TimerTick name relocs at 0x14E4/0x14EA. Sets FadeInProgress [0x23E5]=1, decrements every non-zero byte of WorkPalette 0x1DD4 by up to 2 (0x14CD-0x14DF), waits for TimerTick to become non-zero, uploads all 256 colours (UploadPaletteToDac, CX=0) and repeats until nothing changed, then clears [0x23E5]. Dead code."
+        },
+        {
+          "offset": "0x1503",
+          "name": "CopyBackgroundRect",
+          "comment": "CopyBackgroundRect: copies a rectangle from the background page to the same place on the draw page.\nIn: AX = x, BX = y, CX = width, DX = height, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP\nDetails: fills BitmapCopyParams (src x/y = dst x/y = AX/BX, w = CX, h = DX; 0x1503-0x1515) and calls BOBBitmapCopy with source bitmap [0x1576] (bitmap 1, A000:7D00) and destination [0x1566] (bitmap 0, the double-buffered display) (0x1519-0x1526). Far-called by GalOpF_CopyBackgroundRect (0xA56)."
+        },
+        {
+          "offset": "0x152C",
+          "name": "RenderFrame",
+          "comment": "RenderFrame: waits for the frame time, restores dirty cells, draws all visible BOBs in priority order and requests a page flip.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: waits until TimerTick >= FrameDelay [0x8C6], resets TimerTick (0x152F-0x153A); waits until PageFlipPending [0x954] = 0 (0x1540); if [0x8D4] != 0 RestoreDirtyCellsFromBackground (0x1547-0x154E); then for the 32 bytes of IdPriorityList (0x841): each id != 0FFh whose BobArray entry (0x641 + 16*id) is visible ([+1] != 0) is drawn with DrawBobEntry (0x1551-0x157B); finally RequestPageFlip (0x157D). Far-called by ProcessBobArray (0x43A)."
+        },
+        {
+          "offset": "0x1584",
+          "name": "RequestPageFlip",
+          "comment": "RequestPageFlip: asks VBlankISR to flip pages, re-uploading the fading palette first.\nIn: DS = shared | Out: - | Destroys: AX, CX, DX, SI\nDetails: PageFlipPending [0x954] = 1; if FadeInProgress [0x23E5] != 0 uploads WorkPalette with CL = PaletteColourCount [0x647] colours (0 = 256) via UploadPaletteToDac (0x158A-0x159A). RETF."
+        },
+        {
+          "offset": "0x159E",
+          "name": "DrawBobEntry",
+          "comment": "DrawBobEntry: draws one BobArray entry according to its type.\nIn: DI = BobArray entry, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, BP, ES (per handler)\nDetails: CALL through BobEntryTypeHandlerTable[ [DI+2] ] (0x159E-0x15A9): 0 = animated sprite (DrawBobSprite), 1 = text (DrawBobText), 2 = nothing, 3 = palette fade (DrawBobPaletteFade), 4-15 = RET. Far-called by RenderFrame (0x1573) and GalOpFFFFF_DrawOwnBobNow (0xF56)."
+        },
+        {
+          "offset": "0x15CD",
+          "name": "DrawBobSprite",
+          "comment": "DrawBobSprite: type-0 BOB - advances its L2SI/L2SA animation and draws the current L2SF frame.\nIn: DI = BobArray entry, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, BP\nDetails: ES = sprite-buffer segment [0x1DC6]. If [DI+8] (frame pointer) = 0 or the count [DI+0Ah] ran out, restarts: [DI+8] = L2SI[[DI+0Ch]] + 2 and, if [DI+0Ah] = 0, [DI+0Ah] = that animation's frame count (0x15F1-0x160D); otherwise, unless paused ([DI+1] = 2), [DI+0Ah]-- and [DI+8] += 2 (0x15D9-0x15E2). The frame word points at an L2SF record {x offset, y offset, shape segment}; the shape's first two words are width/height; SpriteDrawParams is filled from them (width, width/4, width/4*height, far pointer seg:0) (0x1610-0x1649); position = BOB x/y ([DI+3]/[DI+5]) + frame offsets. Draw mode [DI+7]: 3 = draw on world 0 ([0x1586]) without dirty tracking; 2 = mark the scroll-world viewport dirty and draw on world 2 ([0x15A6]); 0 = mark the sprite rect dirty (MarkSpriteRectDirty, skipped when off-screen) and draw on world 0; 1 = same but also draws on world 1 ([0x1596], the background bitmap) first, so the image survives background restores (0x165D-0x16C8). BOBDraw gets BP=1 (clip), SpriteDrawParams.rowCopyAlt = [DI+0Dh]."
+        },
+        {
+          "offset": "0x16D3",
+          "name": "DrawBobText",
+          "comment": "DrawBobText: type-1 BOB - draws L2TM text message #[DI+8] at the BOB position.\nIn: DI = BobArray entry, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, BP, ES\nDetails: SI = L2TI table [0x2406] + 2*[DI+8]; world by draw mode [DI+7]: 1 -> [0x1596], 2 -> [0x15A6], else [0x1586] (0x16D3-0x16F4). Measures the string in segment [0x1DCA] (chars up to NUL; lines = 1 + number of 0Dh) to a box of 9*chars x (10*lines+2) and marks it dirty with MarkSpriteRectDirty unless draw mode is 3 (0x170D-0x174C); if on screen, calls DrawTextString with ES:SI = the message, AX/BX = BOB x/y, CX = world handle and BP = [DI+0Ah] (0x174F-0x175F). BP is never touched by DrawTextString/FlushTextLine, so it reaches BOBFontDraw as its argument pointer: [DI+0Ah] is set to the process's slot array by GalOpF_ShowText/GalOpFFFF_ShowTextReg, so '%d'-style format codes in a message print the process's registers."
+        },
+        {
+          "offset": "0x1765",
+          "name": "DrawBobNone",
+          "comment": "DrawBobNone: type-2 BOB handler - a lone RET (BobEntryTypeHandlerTable[2]); type-2 entries draw nothing.\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x1766",
+          "name": "DrawBobPaletteFade",
+          "comment": "DrawBobPaletteFade: type-3 BOB - steps WorkPalette towards an L2PD palette (one step per frame).\nIn: DI = BobArray entry, DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, ES\nDetails: first call ([DI+3] != 0FFFFh): reads the DAC into SavedPalette (0x1775-0x177A), FadeInProgress = 1, [DI+5] = 20h, copies 3*count bytes (count = PaletteColourCount [0x647], 0 = 256) of palette #[DI+3] (pointer from the L2PI table [0x1DD0] in segment [0x1DCE]) into SavedPalette (0x1789-0x17B4), converts it to grey ((76R+151G+28B)>>8, 0x17C0-0x17FB) if the imported MonoFlag is set, and sets [DI+3] = 0FFFFh. Every call (0x1803-0x183B): moves each WorkPalette byte by up to 2 towards SavedPalette; when nothing changed, FadeInProgress = 0 and the entry is hidden ([DI+1] = 0). RequestPageFlip uploads WorkPalette while FadeInProgress is set."
+        },
+        {
+          "offset": "0x184C",
+          "name": "MarkSpriteRectDirty",
+          "comment": "MarkSpriteRectDirty: marks the 8x8 cells covered by a screen rectangle dirty in the current CellMap.\nIn: CX = x, DX = y, SI = width, BP = height (pixels) | Out: CF set if the rectangle is entirely off screen; CX/DX/SI/BP = cell rectangle | Destroys: AX\nDetails: rounds x+w / y+h up to the next multiple of 8 (both branches add 8 even when already aligned, 0x184E-0x188C), converts to cells (>>3), clamps width to 40 (0x18A6), clips with ClipCellRectToScreen (0x18B4) and fills with FillRectInByteMap (0x18BF)."
+        },
+        {
+          "offset": "0x18CB",
+          "name": "UploadPaletteToDac",
+          "comment": "UploadPaletteToDac: writes RGB triples to the VGA DAC.\nIn: DS:SI -> palette, CH = first colour, CL = count (0 = 256) | Out: SI advanced | Destroys: AX, CX, DX\nDetails: CLI, OUT 3C8h first index, 3 OUTs to 3C9h per colour (0x18CC-0x18E5), STI. Near; callers WorkPalette uploads at 0x14F4 and 0x159A."
+        },
+        {
+          "offset": "0x18E9",
+          "name": "ReadPaletteFromDac",
+          "comment": "ReadPaletteFromDac: reads RGB triples from the VGA DAC.\nIn: ES:DI -> buffer, CH = first colour, CL = count (0 = 256) | Out: DI advanced | Destroys: AX, CX, DX\nDetails: CLI, OUT 3C7h first index, 3 INs from 3C9h per colour (0x18EA-0x1905), STI, RETF. Far-called with CX=0 into WorkPalette (InitLevelSession, 0x12A1) and SavedPalette (0x177A, 0xF28)."
+        },
+        {
+          "offset": "0x1909",
+          "name": "DrawBobUnusedType",
+          "comment": "DrawBobUnusedType: lone RET shared by BobEntryTypeHandlerTable entries 4-15 (types that are never drawn).\nIn: - | Out: - | Destroys: -"
+        },
+        {
+          "offset": "0x190A",
+          "name": "ClipCellRectToScreen",
+          "comment": "ClipCellRectToScreen: clips a cell rectangle to the 40x25 cell screen.\nIn: CX = x, DX = y, SI = width, BP = height (cells) | Out: CF set if nothing is left; else CX/DX = clipped origin, SI/BP = clipped size | Destroys: AX, BX\nDetails: clamps the left/top edge at 0 and the right/bottom edge at 40 (28h) / 25 (19h) (0x1910-0x1948), then rejects empty results (0x194A-0x1954). BH/BL receive the clipped-off left/top amounts but no caller uses them."
+        },
+        {
+          "offset": "0x195A",
+          "name": "FillRectInByteMap",
+          "kind": "entry",
+          "comment": "FillRectInByteMap: marks a cell rectangle dirty (byte 1) in the current CellMap.\nIn: CX = x, DX = y, SI = width, BP = height (cells), DS = shared | Out: - | Destroys: AX, CX, DI, ES\nDetails: DI = [CellMapPtrs] ([0x15F2], swapped with the page in VBlankISR) + 40*y + x (0x195A-0x1965), BP rows of SI bytes set to 1 (0x196B-0x1978), RETF. Far-called by MarkSpriteRectDirty (0x18BF) - the traversal does not follow intra-module far calls, hence an explicit entry."
+        },
+        {
+          "offset": "0x197B",
+          "name": "RestoreDirtyCellsFromBackground",
+          "comment": "RestoreDirtyCellsFromBackground: copies every dirty 8x8 cell from the background page to the draw page and clears the map.\nIn: DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: Map Mask = all planes, Graphics Mode = 41h (write mode 1, latch copy) (0x197B-0x1988). For each of the 25 cell rows: finds runs of 1-bytes in the current CellMap with REPNE/REPE SCASB and copies the run (2 bytes per cell per plane-row, 8 unrolled scanlines of 80 bytes) from source VRAM offset 7D00h (bitmap 1, the background page) to the draw page [0x15EE] in segment A000h (0x199D-0x1A3A). Finally zeroes the map (1F4h words, 0x19B6-0x19BF). Called by RenderFrame when [0x8D4] != 0."
+        },
+        {
+          "offset": "0x1A4E",
+          "name": "ReadCRTPortInfo",
+          "comment": "ReadCRTPortInfo: caches the CRTC port and the input-status port.\nIn: DS = shared | Out: - | Destroys: AX, DX, ES\nDetails: [0x23E9] = BIOS 0040:0063 (CRTC index port), [0x23EB] = that + 6 (input status 1) (0x1A4E-0x1A5F). RETF. Called by gal (0x3B9)."
+        },
+        {
+          "offset": "0x1A64",
+          "name": "VBlankISR",
+          "comment": "VBlankISR: vertical-blank callback (installed with SetVBInterrupt) - performs a requested page flip.\nIn: DS = shared (not loaded here - the code relies on the caller) | Out: - | Destroys: AX, BX, DX\nDetails: does nothing unless PageFlipPending [0x954] != 0. If SessionActiveFlag [0x8E5] != 0: BOBBitmapSwap(bitmap [0x1566]) swaps the display bitmap's front/back offsets (result -> [0x956]), swaps DisplayPageOffsets [0x15EE]<->[0x15F0] and CellMapPtrs [0x15F2]<->[0x15F4], and programs the new display page [0x15F0] via FlipDisplayStartAddress (0x1A72-0x1AA0). In both cases clears PageFlipPending (0x1AA3). RETF."
+        },
+        {
+          "offset": "0x1AAA",
+          "name": "FlipDisplayStartAddress",
+          "comment": "FlipDisplayStartAddress: sets the CRTC start address (hardware page flip / scroll).\nIn: AX = VRAM page offset, DS = shared | Out: - | Destroys: AX, BX, DX\nDetails: CLI; AX += ScrollOffset [0x8E3] (set by GalOpFFF_SetScrollOffset); OUT DX(=[0x23E9]) index 0Ch = high byte, index 0Dh = low byte (0x1AAB-0x1ABC); then OUT 3C0h, 33h and 0 (attribute controller index 13h = horizontal pixel panning, with the palette-address-source bit, value 0) (0x1ABD-0x1AC5); STI; RETF (called with PUSH CS / CALL near from VBlankISR)."
+        },
+        {
+          "offset": "0x1AC8",
+          "name": "DeadInt3JmpVBlankISR",
+          "kind": "jump",
+          "comment": "DeadInt3JmpVBlankISR (unreferenced): INT 3 then JMP SHORT VBlankISR (EB 99 -> 0x1A64).\nIn: - | Out: - | Destroys: -\nDetails: sits between FlipDisplayStartAddress's RETF (0x1AC7) and the 00 filler at 0x1ACB; no call, jump, relocation or table reaches 0x1AC8/0x1AC9. Looks like a debugging leftover (breakpoint + re-entry into the ISR); declared as code because it decodes cleanly and is not data."
+        },
+        {
+          "offset": "0x1ACC",
+          "name": "AllocConfiguredBuffers",
+          "comment": "AllocConfiguredBuffers: allocates the text and palette buffers listed in ConfiguredBufferTable plus the sprite buffer.\nIn: CX = GalModeFlags (bit7 = big sprite buffer), DS = shared | Out: - (errors JMPF ErrorHandler) | Destroys: AX, BX, SI, DI, ES (CX/DX preserved)\nDetails: for each ConfiguredBufferTable record until a null far pointer: AllocMem(size, BX=2) and the handle is stored through the record's far pointer (0x1AD1-0x1AFC): 6000 bytes -> [0x23F2] (L2TM/L2TI), 12000 bytes -> [0x23F4] (L2PD/L2PI). Then AllocMem 25800h (or 3E800h if CX bit7) -> [0x23F0] (sprite buffer: L2SF/L2SA/L2SI tables, L2SS shapes at +4000h) (0x1AFF-0x1B20). RETF."
+        },
+        {
+          "offset": "0x1B3E",
+          "name": "FreeConfiguredBuffers",
+          "comment": "FreeConfiguredBuffers: frees the buffers AllocConfiguredBuffers allocated.\nIn: DS = shared | Out: - (errors JMPF ErrorHandler) | Destroys: AX, BX, SI, DI, ES\nDetails: FreeMem of each handle named by ConfiguredBufferTable (0x1B41-0x1B61), then of [0x23F0] (0x1B63). RETF. Called by gal when GalModeFlags bit1 is set (0x3E9)."
+        },
+        {
+          "offset": "0x1B74",
+          "name": "LoadStyle",
+          "comment": "LoadStyle (export): loads a sprite IFF (vstyle.dat or a *.iff from GfxIffFileNames) into the session buffers.\nIn: DX = GfxIffFileNames index (0 = vstyle.dat) | Out: as ParseIFF | Destroys: AX, DX, SI, DI, ES (+ ParseIFF)\nDetails: walks the name table at CS:0x1BD9 (0x1B74-0x1B85), stores the name pointer in CurrentIffFileNamePtr, zeroes IffLoadState 0x23F8-0x240C and sets [0x23F6] = sprite-buffer handle [0x23F0] (0x1B92-0x1BC4), then CALLF ParseIFF with DX:SI = CS:name and ES:DI = CS:IffSectionHandlerTable (0x1BC8-0x1BD1); the section handlers fill the buffers. RETF. Called by InitLevelSession (0x1223)."
+        },
+        {
+          "offset": "0x1D98",
+          "name": "LoadFileIntoHandleBuffer",
+          "kind": "entry",
+          "comment": "LoadFileIntoHandleBuffer (unreferenced): loads a file into the buffer of a memory handle.\nIn: ES:DI -> handle word, SI -> a 3-byte instruction whose immediate word (CS:[SI+1]) is the file name offset, DS = name segment | Out: as LoadFile | Destroys: AX, BX, DX (+ LoadFile)\nDetails: GetMemPointer(handle ES:[DI], offset 0) (0x1D99-0x1DA0, error -> JMPF MEMError), then LoadFile with DX:SI = DS:CS:[SI+1] (0x1DAE-0x1DB4); near RET. Nothing calls or tables 0x1D98; boundaries are fixed by the GetMemPointer/MEMError/LoadFile name relocations. The CS:[SI+1] operand suggests the caller passed the address of a `mov reg,name` instruction - an unused loader variant."
+        },
+        {
+          "offset": "0x1DBB",
+          "name": "ParseIffWithSectionTable",
+          "kind": "entry",
+          "comment": "ParseIffWithSectionTable (unreferenced): parses an IFF file with IffSectionHandlerTable.\nIn: SI -> a 3-byte instruction whose immediate word (CS:[SI+1]) is the file name offset, DS = name segment | Out: as ParseIFF | Destroys: AX, DX, DI, ES (+ ParseIFF)\nDetails: ES:DI = CS:IffSectionHandlerTable, DX:SI = DS:CS:[SI+1], CALLF ParseIFF (0x1DBC-0x1DC9); near RET. Same call as LoadStyle's (0x1BC8-0x1BD1) without the name table and state reset. Nothing calls it; boundaries are fixed by the ParseIFF name relocation."
+        },
+        {
+          "offset": "0x1DD0",
+          "name": "DeadRetPair",
+          "kind": "jump",
+          "comment": "DeadRetPair (unreferenced): two RET bytes (C3 C3) between ParseIffWithSectionTable's RET (0x1DCF) and IffSectionHandlerTable (0x1DD2).\nIn: - | Out: - | Destroys: -\nDetails: nothing references 0x1DD0/0x1DD1; they keep the table at an even offset. Declared as code (they decode as RETs) rather than guessed as data."
+        },
+        {
+          "offset": "0x1DD1",
+          "kind": "jump"
+        },
+        {
+          "offset": "0x1E1A",
+          "name": "IffLoad_L2TM",
+          "comment": "IffLoad_L2TM: ParseIFF section handler for L2TM (text messages).\nIn: DX:AX = section size, BX = file handle (as passed by ParseIFF) | Out: - | Destroys: AX, BX, CX, DX, SI (ES/DS/DI preserved)\nDetails: reads the 2-byte entry count into IffSectionCount [0x2414] (0x1E1F-0x1E2B); [0x2404] = text-buffer write offset [0x2402] (start of this table), ES:DI = GetMemPointer(handle [0x23F2], [0x2402]) and [0x2402] += size-2 (0x1E3A-0x1E57); then per entry reads the length word, steps DI back over it and reads the text on top of it (0x1E61-0x1E7E), so the strings are stored packed without their length prefixes - which is why L2TI offsets count no size bytes (docs/lemmings_2_sprite_file_format_l2ss.txt). RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x1E84",
+          "name": "IffLoad_L2TI",
+          "comment": "IffLoad_L2TI: ParseIFF section handler for L2TI (text index).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX\nDetails: count -> [0x2414]; [0x2406] = [0x2402] (L2TI table start, used by DrawBobText, GalOpFFF_SetTextMessage and InitLevelSession), buffer = text buffer [0x23F2], [0x2402] += size-2 (0x1EA4-0x1EC1); reads count words (0x1ECB-0x1ED7) - stored unchanged. RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x1EDD",
+          "name": "IffLoad_L2PD",
+          "comment": "IffLoad_L2PD: ParseIFF section handler for L2PD (palette data).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: count -> [0x2414]; [0x240A] = palette-buffer offset [0x2408], buffer = [0x23F4], [0x2408] += size-2 (0x1EFD-0x1F1A); per entry reads the length word, steps DI back and reads the palette over it (0x1F24-0x1F41), so palettes are stored packed without length prefixes. RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x1F47",
+          "name": "IffLoad_L2PI",
+          "comment": "IffLoad_L2PI: ParseIFF section handler for L2PI (palette index).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX\nDetails: count -> [0x2414]; [0x240C] = [0x2408] (L2PI table start, -> [0x1DD0] in InitLevelSession), buffer = [0x23F4], [0x2408] += size-2; reads count words unchanged (0x1F8E-0x1F9A). RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x1FA0",
+          "name": "LoadSpriteShapes",
+          "comment": "LoadSpriteShapes (export): ParseIFF section handler for L2SS (sprite shapes).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX, SI\nDetails: count -> [0x2414]; [0x23FA] = 4000h and ES:DI = GetMemPointer(sprite buffer [0x23F6], 4000h) (0x1FC0-0x1FCE): shapes are stored from offset 4000h, apart from the running offset [0x23F8] used by the table sections. Per shape: reads the length word, steps DI back and reads the shape over it (so the length prefixes are dropped), then normalises ES:DI (ES += DI>>4, DI &= 0Fh) (0x1FE1-0x200F). Every L2SS shape length in the shipped IFF files is a multiple of 16, so each shape starts on a paragraph and the L2SF segment word (= stripped byte offset / 16) addresses it as seg:0 (checked against all 17 FRONTEND/INTRODAT GFXIFFS files). RETF. Reached only through IffSectionHandlerTable."
+        },
+        {
+          "offset": "0x2015",
+          "name": "LoadSpriteFrames",
+          "comment": "LoadSpriteFrames (export): ParseIFF section handler for L2SF (sprite frames).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX\nDetails: count -> [0x2414]; [0x23FC] = [0x23F8] (L2SF table start), ES:DI = GetMemPointer([0x23F6], [0x23F8]), [0x23F8] += size-2 (0x2035-0x2052); per entry reads 6 bytes {x offset, y offset, shape paragraph} and adds ES+400h to the third word (0x205C-0x2070), turning it into the absolute segment of the shape stored 4000h bytes into the buffer (DrawBobSprite loads it as ES). RETF."
+        },
+        {
+          "offset": "0x2077",
+          "name": "IffLoad_L2SA",
+          "comment": "IffLoad_L2SA: ParseIFF section handler for L2SA (sprite animations).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX\nDetails: count -> [0x2414]; [0x23FE] = [0x23F8] (L2SA start), buffer [0x23F6], [0x23F8] += size-2 (0x2097-0x20B4); per animation reads a frame-count word, then that many frame words, adding the L2SF table start [0x23FC] to each (0x20BE-0x20E4) - frame entries become buffer offsets of L2SF records. RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x20EA",
+          "name": "IffLoad_L2SI",
+          "comment": "IffLoad_L2SI: ParseIFF section handler for L2SI (sprite animation index).\nIn: DX:AX = section size, BX = file handle | Out: - | Destroys: AX, BX, CX, DX\nDetails: count -> [0x2414]; [0x2400] = [0x23F8] (L2SI start, -> [0x1DC8] in InitLevelSession), buffer [0x23F6], [0x23F8] += size-2 (0x210A-0x2127); per entry reads a word and adds the L2SA start [0x23FE] (0x2131-0x2145). RETF.",
+          "kind": "entry"
+        },
+        {
+          "offset": "0x214C",
+          "name": "OpenFontResource",
+          "comment": "OpenFontResource: opens the session font (font.dat) as a BOB font.\nIn: ES:DI = loaded font data, DS = shared | Out: FontHandle [0x252C] | Destroys: AX, BX, SI (+ BOBFontOpen)\nDetails: FontOpenParams.glyphData = ES:DI (0x214C-0x2150); BOBFontOpen(AL=0, BX = GalBobSystem 0x958, SI = FontOpenParams 0x2516) (0x2154-0x215C); on CF sets the border colour via SetAttributeRegister2 (BX = 0111h, 0x2163-0x2167); falls into StoreFontHandle. Far-called by InitLevelSession (0x120A)."
+        },
+        {
+          "offset": "0x216D",
+          "name": "SetAttributeRegister2",
+          "comment": "SetAttributeRegister2: duplicate of SetAttributeRegister (VGA attribute register BL = BH).\nIn: BL = index, BH = value | Out: - | Destroys: flags\nDetails: byte-for-byte the same sequence as 0x1000 (status read, OUT 3C0h BL/BH, OUT 3C0h 20h) ending in RET. Only caller: OpenFontResource's error path with BX = 0111h (overscan colour 1)."
+        },
+        {
+          "offset": "0x2192",
+          "name": "StoreFontHandle",
+          "comment": "StoreFontHandle: tail of OpenFontResource - FontHandle [0x252C] = AX (the BOBFontOpen result), RETF.\nIn: AX = font handle | Out: - | Destroys: -\nDetails: reached by the JAE at 0x2161 and the JMP at 0x216B."
+        },
+        {
+          "offset": "0x2196",
+          "name": "DrawTextString",
+          "comment": "DrawTextString: renders a control-coded string with the session font (proportional, word-wrapped, aligned).\nIn: ES:SI -> string, AX/BX = origin x/y (TextOrigin), CX = world handle passed to BOBFontDraw, BP = BOBFontDraw argument pointer (for '%' codes), DS = shared | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: a copy of TEXT.RKO's PrintText logic on shared variables. Resets line width/pen (0x21A1-0x21AD), wrap mode 9, [0x2598] = 0Ch, [0x2599] = 3, and re-applies centre/right alignment if TextAlignMode is 5/6. Characters >= 20h go into TextLineBuffer, adding CharWidthTable widths (0x21D9-0x21EF); at a space (or each char in mode 0Ah) the next word is measured with MeasureTextWord and if it would pass the TextBox right edge the line is flushed with FlushTextLine and the pen moves down 12 (0x2200-0x2239). Codes < 20h dispatch through TextControlCodeTable (0x2253-0x225F) with no bound check: the compare is signed (`jl` at 0x21DF), so codes 0Eh-1Fh and every byte >= 80h jump through words past the 14-entry table (original bug; the shipped texts evidently avoid them): 0 flush and RETF, 1 x,y words -> pen, 2/3 -> [0x2599], 4 left, 5 centre, 6 right (measure the line, 0x22B8/0x2305), 7 four words -> TextBox x/y/w/h and pen = 0, 8 word -> text colour, 9/0Ah wrap mode, 0Bh/0Ch -> [0x2598], 0Dh flush + newline. Callers: GalOpF_DrawChar, GalOpFFF_SetTextColour, DrawBobText."
+        },
+        {
+          "offset": "0x223C",
+          "name": "TextNewlineUnreferencedCopy",
+          "kind": "entry",
+          "comment": "No reference found (no jump/call or word 0x223C anywhere), but decodes cleanly and its mode-1 simple relocations at 0x223E/0x2244/0x224B land exactly on the shared-address operands of `add word ptr ds:[25F0h],0Ch` / `cmp byte ptr ds:[2596h],4` / `cmp byte ptr ds:[2596h],5`. Byte-for-byte the same tail as 0x2226-0x2239 (the newline/advance path of the text renderer) plus an `inc si`; ends in `jmp 2305h` at 0x2250. Very likely dead code left over from an earlier version."
+        },
+        {
+          "offset": "0x23C9",
+          "name": "TextDeadJumps",
+          "kind": "jump",
+          "comment": "TextDeadJumps (unreferenced): JMP 21D9h, JMP 21D9h, RETF (E9 0D FE / E9 0A FE / CB) between the 0Dh handler's last jump (0x23C6) and FlushTextLine (0x23D0).\nIn: - | Out: - | Destroys: -\nDetails: no table entry or branch reaches 0x23C9-0x23CF; they decode to the renderer's usual \"next character\" loop-back (0x21D9) and a far return, i.e. leftover handler tails like TEXT.RKO's PrintText_DeadJmp. Declared as code, not data."
+        },
+        {
+          "offset": "0x23CC",
+          "kind": "jump"
+        },
+        {
+          "offset": "0x23CF",
+          "kind": "jump"
+        },
+        {
+          "offset": "0x23D0",
+          "name": "FlushTextLine",
+          "comment": "FlushTextLine: draws TextLineBuffer with BOBFontDraw and clears it.\nIn: DS = shared, CX/BP as for DrawTextString | Out: DI = TextLineBuffer | Destroys: AX, BX, CX\nDetails: temporarily adds TextOrigin x to the pen x and TextOrigin y + TextBox y to the pen y (0x23D1-0x23E3), BOBFontDraw(BX = GalBobSystem, AX = FontHandle, CX = [0x2608], SI = FontDrawParams) (0x23E7-0x23F5), undoes the y adjustment (the x adjustment stays), then zeroes the 80-byte line buffer (0x240B-0x2419)."
+        },
+        {
+          "offset": "0x241D",
+          "name": "MeasureTextWord",
+          "comment": "MeasureTextWord: pixel width of the word at ES:SI.\nIn: ES:SI -> text, DS = shared | Out: CX = width, SI -> first character not included | Destroys: AX, BX\nDetails: sums CharWidthTable widths of the first character and, in wrap mode 9, of following characters while they are in 21h..7Fh (stops at space or control codes) (0x2420-0x2441)."
+        }
+      ],
+      "labels": [
+        {
+          "offset": "0x227D",
+          "name": "Text_Ctl00_End"
+        },
+        {
+          "offset": "0x2281",
+          "name": "Text_Ctl01_SetPen"
+        },
+        {
+          "offset": "0x2297",
+          "name": "Text_Ctl02_Set2599"
+        },
+        {
+          "offset": "0x229F",
+          "name": "Text_Ctl03_Set2599"
+        },
+        {
+          "offset": "0x22A7",
+          "name": "Text_Ctl04_AlignLeft"
+        },
+        {
+          "offset": "0x22B8",
+          "name": "Text_Ctl05_CenterLine"
+        },
+        {
+          "offset": "0x2305",
+          "name": "Text_Ctl06_RightAlignLine"
+        },
+        {
+          "offset": "0x2350",
+          "name": "Text_Ctl07_SetBox"
+        },
+        {
+          "offset": "0x237F",
+          "name": "Text_Ctl08_SetColour"
+        },
+        {
+          "offset": "0x238A",
+          "name": "Text_Ctl09_WrapWords"
+        },
+        {
+          "offset": "0x2392",
+          "name": "Text_Ctl0A_WrapChars"
+        },
+        {
+          "offset": "0x239A",
+          "name": "Text_Ctl0B_Set2598"
+        },
+        {
+          "offset": "0x23A2",
+          "name": "Text_Ctl0C_Set2598"
+        },
+        {
+          "offset": "0x23AA",
+          "name": "Text_Ctl0D_NewLine"
+        }
+      ],
+      "comments": [
+        {
+          "offset": "0x5FE",
+          "text": ".GAL BYTECODE REFERENCE (from the handler headers in this file). Script file: 6-byte header, code starts at file offset 6 (LoadIndexedResourceFile). Every instruction is 3 bytes [op][b1][b2] (exception: 0xC_ CallNamed); ProcessBobArrayEntries adds 3 after each. w = b1 | b2<<8 (signed for jumps/compares); r = op & 0Fh; slot[n] = register n (word [BP+3+2n]), slot14/15 = BOB x/y; nibbles of w: n0 = b1&0Fh, n1 = b1>>4, n2 = b2&0Fh, n3 = b2>>4. Jumps: target = instruction address + 3 + w. ctx = caller's context buffer (gal ES:DI); ctx+27F8h.. = key/mouse input.\n0r w LoadCtx  slot[r] = ctx[w]            | 1r w StoreCtx ctx[w] = slot[r]          | 2_ Nop\n3r w LoadImm  slot[r] = w                 | 4r b1 CmpReg slot[r] ? slot[n1]         | 5r b1 Add slot[r] = slot[n1] + slot[n0]\n6r b1 Sub     slot[r] = slot[n1]-slot[n0] | 7r w CmpImm slot[r] ? w                 | 8_ NoYield (run on without yielding)\n9_ Yield                                  | Ar b1 Mul slot[r] = slot[n1]*slot[n0]   | Br b1 Div slot[r] = slot[n1]/slot[n0]\nC_ \"name\" 00 x x CallNamed (kernel public via CheckPublic; callee DS = ctx segment, SI = word at ctx segment:[8D0h]; next instruction = 3 bytes past the first NUL from +2)           | D_, E_ trap (red border)\nF0 w Jump | F1 w Call (5-deep stack) | F2 w JumpIfEqual | F3 w JumpIfLess | F4 w JumpIfGreater | F7 w JumpIfNotEqual\nF5 w Spawn (new process at buffer + word[addr+3+w]) | F6 id pos SetDrawPriority | F8 w FadeToPalette w | F9 w ShowText w\nFA w SetScrollWorld (w=slot[n3], h=slot[n2], origin -slot[n1],-slot[n0]) | FB w SetMouseBox | FC w CopyBackgroundRect (x=n1,y=n0,w=n3,h=n2)\nFD w DrawChar (box x=n1, y=n0, w=n3, char=n2) | FE trap\nFF hA cb: h=2 Xor, 3 And, 4 Or (slot[a] = slot[c] op slot[b]); 5 Shl, 6 Shr (slot[a] = slot[c] shifted by literal b); 7 Neg (slot[a] = -slot[c]); 0,1,8-E trap\nFF Fx v: F0 SetBobRowCopyMode v | F1 StoreCtxIndirect ctx[slot[lo]] = slot[hi] | F2 SetPaletteColourCount v | F3 SetTextColour v | F4 Sleep v passes\n         F5 ShowSprite v | F6-F8 trap | F9 ResumeProcess v | FA KillProcess v | FB SetFrameDelay v | FC LoadCtxIndirect slot[hi] = ctx[slot[lo]]\n         FD SetScrollOffset v | FE SetTextMessage (msg slot[hi] = 24 chars at ctx+slot[lo])\nFF FF hr: 1 ShowSpriteReg | 2 ShowTextReg | 3 SetAnimFrame slot[r] | 4 StampCtxImage (BOBDraw ctx+slot[r] onto background) | 5 FadeToPaletteReg | 6 SetDisplayMode r (literal) | 0,7-E trap\nFF FF Fx: 0 SavePalette | 1 trap | 2 DrawMode3 | 3 DrawOwnBobNow | 4 Nop | 5 Suspend | 6 Return | 7 DrawMode2 | 8 WaitFlip | 9 DrawMode0 | A DrawMode1 | B RestartAnim | C FreezeBob | D UnfreezeBob | E HideBob | F EndProcess\nProcess states [BP+24h]: 0 free/ended, 1 sleeping ([BP+25h] passes), 2 suspended, 4 running. Compare result [BP+23h]: 0 equal, 1 less, 2 greater. Example (FRONTEND/SCRIPTS/AWARD.GAL at file offset 6): 80 00 00 NoYield; FF FF 60 SetDisplayMode 0; F8 00 00 FadeToPalette 0; F6 00 00 SetDrawPriority 0,0; FF F3 00 SetTextColour 0; 90 00 00 Yield; FF F4 20 Sleep 32; FF FF 61 SetDisplayMode 1; 80 00 00 NoYield; 30 7A 00 slot0 = 7Ah; 10 64 00 ctx[64h] = slot0 ..."
+        }
+      ],
+      "structRefs": [
+        {
+          "from": "0xB8",
+          "to": "0xC7",
+          "reg": "bp",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0x41D",
+          "to": "0x4B5",
+          "reg": "bp",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0x4E1",
+          "to": "0x4FD",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x4E1",
+          "to": "0x4FD",
+          "reg": "bp",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0x81A",
+          "to": "0x83D",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0x872",
+          "to": "0x8A6",
+          "reg": "bx",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0x8E9",
+          "to": "0x8F2",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x8F6",
+          "to": "0x909",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x90D",
+          "to": "0x936",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x94B",
+          "to": "0x991",
+          "reg": "di",
+          "struct": "BobWorldParams"
+        },
+        {
+          "from": "0xAEF",
+          "to": "0xC06",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xC39",
+          "to": "0xC41",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xC42",
+          "to": "0xC46",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0xC76",
+          "to": "0xC7E",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xC86",
+          "to": "0xC93",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xC9D",
+          "to": "0xCAD",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xCAE",
+          "to": "0xCB4",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xCB5",
+          "to": "0xCDD",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0xCDE",
+          "to": "0xCE4",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xCEF",
+          "to": "0xCF5",
+          "reg": "di",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0xCFA",
+          "to": "0xD04",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xD0A",
+          "to": "0xD0E",
+          "reg": "si",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0xD0F",
+          "to": "0xD18",
+          "reg": "si",
+          "struct": "GalInstr"
+        },
+        {
+          "from": "0xDEE",
+          "to": "0xE17",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0xE27",
+          "to": "0xE85",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0xEC8",
+          "to": "0xEDF",
+          "reg": "si",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0xF2E",
+          "to": "0xFEB",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x5FE",
+          "to": "0xFF5",
+          "reg": "bp",
+          "struct": "GalProcess"
+        },
+        {
+          "from": "0x156B",
+          "to": "0x156F",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x159E",
+          "to": "0x15A1",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x15CD",
+          "to": "0x16D2",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x16D3",
+          "to": "0x1764",
+          "reg": "di",
+          "struct": "GalBob"
+        },
+        {
+          "from": "0x1766",
+          "to": "0x184B",
+          "reg": "di",
+          "struct": "GalBob"
+        }
+      ]
+    },
+    "shared": {
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "records",
+          "count": 32,
+          "name": "ProcessArray",
+          "comment": "Export ProcessArray: 32 script-process records of 32h bytes (ResetSharedState clears 320h words from offset 0, code 0x0D-0x16; ProcessBobArrayEntries steps `add bp,32h` (0x487) and walks while byte +0 != 0; GalOpF_Spawn limits ids to < 1Fh). Fields from the VM: +0 id (record index, written by GalOpF_Spawn 0x88D), +1 script cursor (offset in ScriptBuffer segment, ExecuteGalOpcode 0x604), +3 slot registers 0-15 (16 words, [BP+3+2n]; slots 14/15 = +1Fh/+21h = BOB x/y, SyncProcessPositionToBob 0x4F1), +23h compare result 0/1/2 (0x6B8), +24h state 0 free / 1 sleeping / 2 suspended / 4 running (0x442, 0x496, 0xCA9, 0xF62), +25h sleep counter (0x4A8), +27h call stack of 5 words (GalOpF_Call 0x824, GalOpFFFFF_Return 0xF75); byte +31h unused. Every record's +0 byte is 0FFh in the file (overwritten by the clear before use).",
+          "struct": "GalProcess"
+        },
+        {
+          "offset": "0x640",
+          "type": "bytes",
+          "length": 1,
+          "name": "ProcessArrayTailByte",
+          "comment": "Byte 0FFh at 0x640 = 32*32h, i.e. the +0 (id) position of a 33rd ProcessArray record: it continues the file pattern of 0FFh at every record's +0 but lies just past the 320h words ResetSharedState clears (0x0D-0x16) and no instruction addresses it. Probably the source declared 33 records or an end marker; unreferenced."
+        },
+        {
+          "offset": "0x641",
+          "type": "records",
+          "count": 32,
+          "name": "BobArray",
+          "comment": "Export BobArray: 32 BOB entries of 16 bytes, entry i belongs to process i (cursor [0x8C4] starts at 0x641 and steps 10h with BP, 0x420/0x48A; RenderFrame indexes 641h + 16*id, 0x1561-0x1569). Cleared by ResetSharedState (100h words, 0x18-0x21). Fields: +0 owner process id (GalOpF_SetDrawPriority 0x8F0); +1 visible 0 hidden / 1 animated / 2 frozen (RenderFrame 0x156B, 0xFC5-0xFE7); +2 type 0 sprite / 1 text / 2 none / 3 palette fade (DrawBobEntry 0x159E); +3/+5 x/y (SyncProcessPositionToBob 0x4F7; for type 3, +3 = palette index and +5/+6 bytes = 40h/20h); +7 draw mode 0-3 (0x165D, 0x16DC); +8 frame pointer (type 0) or text index (type 1); +0Ah frames left (type 0) or slot-array pointer for '%' arguments (type 1); +0Ch animation (L2SI index); +0Dh BOBDraw rowCopyAlt (0x169D); +0Eh zeroed by the show opcodes, no reader found. Entry 0 +6 (0x647) doubles as the palette colour count (GalOpFFF_SetPaletteColourCount; read at 0x1596/0x1797/0x180B) - it is also the high byte of entry 0's y, which SyncProcessPositionToBob rewrites for a visible process-0 BOB.",
+          "struct": "GalBob"
+        },
+        {
+          "offset": "0x841",
+          "type": "bytes",
+          "length": 128,
+          "name": "IdPriorityList",
+          "comment": "Filled with 0xFF by ResetSharedState (`mov cx,40h / mov di,841h / mov ax,0FFFFh / rep stosw`, code 0x2-0xB) = 128 bytes. Used as a 0xFF-terminated byte list: the insert opcode at 0x8A7 scans 32 bytes (`mov di,841h / mov cx,20h`) for an id, then inserts it at a script-given index shifting the tail up to the 0xFF; 0x1554 walks it (`mov bx,841h / cmp byte ptr [bx],0FFh`)."
+        },
+        {
+          "offset": "0x8C1",
+          "type": "bytes",
+          "length": 3,
+          "name": "Unreferenced08C1",
+          "comment": "Bytes 0x8C1-0x8C3 (zero): between IdPriorityList (128 bytes from 0x841, filled by ResetSharedState) and CurrentBobEntryPtr (0x8C4). No instruction or relocation addresses them; unreferenced filler (the shared chunk is data only)."
+        },
+        {
+          "offset": "0x8C4",
+          "type": "pointers",
+          "count": 1,
+          "name": "CurrentBobEntryPtr",
+          "comment": "Word holding the current BobArray entry offset: `mov word ptr ds:[8C4h],si` (code 0x423), `add ...,10h` (0x48A), read as `mov di/si,ds:[8C4h]` by ~20 handlers. File value 0x641 (= BobArray) carries a shared-chunk mode-1 simple relocation."
+        },
+        {
+          "offset": "0x8C6",
+          "type": "bytes",
+          "length": 1,
+          "name": "FrameDelay",
+          "comment": "Byte: frame time in TimerTicks and render enable. ProcessBobArray calls RenderFrame only while it is non-zero (`cmp byte ptr ds:[8C6h],0`, code 0x433); RenderFrame waits for TimerTick >= it (0x152F-0x1538); set by GalOpFFF_SetFrameDelay (0xD16), saved/zeroed/restored by GalOpFFFFF_DrawOwnBobNow (0xF38-0xF5E). File value 4."
+        },
+        {
+          "offset": "0x8C7",
+          "type": "bytes",
+          "length": 1,
+          "name": "NoYield",
+          "comment": "Byte: 1 = ProcessBobArrayEntries re-runs the current process instead of moving on (`cmp byte ptr ds:[8C7h],1` at 0x480). Set by GalOp_NoYield (0x749), cleared by GalOp_Yield (0x74F) and GalOpFFFFF_EndProcess (0xFF0)."
+        },
+        {
+          "offset": "0x8C8",
+          "type": "words",
+          "count": 3,
+          "name": "ScriptBuffer",
+          "comment": "LoadIndexedResourceFile: `mov ds:[8C8h],di` / `mov ds:[8CAh],ax` (=ES) (code 0x92/0x96) = far pointer offset/segment of the 4000-byte script buffer, `mov ds:[8CCh],bx` (0x7C) = its AllocMem handle, freed at 0x3EE. ExecuteGalOpcode loads ES from [8CAh] (0x5FE)."
+        },
+        {
+          "offset": "0x8CE",
+          "type": "words",
+          "count": 2,
+          "name": "GalContextPtr",
+          "comment": "gal entry: `mov ds:[8CEh],es` / `mov ds:[8D0h],di` (code 0x3B1/0x3B5) - the caller-supplied context buffer as segment, offset; read by LoadIndexed/StoreIndexed and sub_4B6 (writes mouse state at +0x27F8..+0x27FE)."
+        },
+        {
+          "offset": "0x8D2",
+          "type": "bytes",
+          "length": 1,
+          "name": "GalAbortFlag",
+          "comment": "Byte: cleared at gal entry (code 0x3AC), set to 0xFF on Escape (0x479), tested `cmp byte ptr ds:[8D2h],0FFh` at 0x40E to return CF=1."
+        },
+        {
+          "offset": "0x8D3",
+          "type": "bytes",
+          "length": 1,
+          "name": "GalModeFlags",
+          "comment": "Byte: `mov ds:[8D3h],cl` at gal entry (code 0x3A8); bits tested `test byte ptr ds:[8D3h],2/1` (0x3E2, 0x1217)."
+        },
+        {
+          "offset": "0x8D4",
+          "type": "bytes",
+          "length": 1,
+          "comment": "Byte: non-zero = RenderFrame restores dirty cells from the background page (`cmp byte ptr ds:[8D4h],0` / call RestoreDirtyCellsFromBackground, code 0x1547-0x154E). Written by GalOpFFFF_SetDisplayMode (0xEEB). File value 1.",
+          "name": "DirtyRestoreFlag"
+        },
+        {
+          "offset": "0x8D5",
+          "type": "bytes",
+          "length": 11,
+          "name": "GalCharTextCommand",
+          "comment": "Text-renderer command string passed as ES:SI to sub_2196 (`mov si,8D5h / CALLF 2196h`, code 0xAB2/0xAB5). Bytes: 0x07 = control code 7 (TextControlCodeTable -> 0x2350, which reads four words = box x/y/w/h into 0x258E..0x2594) followed by those four words at 0x8D6/0x8D8/0x8DA/0x8DC (0x8D6/8D8/8DA written at 0xAA1-0xAA8), then one character byte at 0x8DE (`mov ds:[8DEh],cl`, 0xAAC) and the 0x00 end code at 0x8DF."
+        },
+        {
+          "offset": "0x8E0",
+          "type": "bytes",
+          "length": 3,
+          "name": "GalColourTextCommand",
+          "comment": "Text-renderer command string `mov si,8E0h / CALLF 2196h` (code 0xC94/0xC97): 0x08 = control code 8 (-> 0x237F, reads the next word into 0x25F2) with that word low byte written by `mov ds:[8E1h],al` (0xC8F). The string is terminated by the following byte 0x8E3 (low byte of the next variable)."
+        },
+        {
+          "offset": "0x8E3",
+          "type": "words",
+          "count": 1,
+          "comment": "Word: added to the CRTC start address at each flip (`add ax,word ptr ds:[8E3h]`, code 0x1AAB); set by GalOpFFF_SetScrollOffset (0xD5E). Its low byte also terminates GalColourTextCommand.",
+          "name": "ScrollOffset"
+        },
+        {
+          "offset": "0x8E5",
+          "type": "bytes",
+          "length": 1,
+          "name": "SessionActiveFlag",
+          "comment": "Byte: page flipping and Escape-abort enable. Set to 1 by ResetSharedState (code 0x39), written by GalOpFFFF_SetDisplayMode (0xEE8), tested by the Escape check (0x466) and VBlankISR (0x1A6B; when 0 a pending flip is acknowledged without flipping)."
+        },
+        {
+          "offset": "0x8E6",
+          "type": "bytes",
+          "length": 1,
+          "name": "PrevKeyAscii",
+          "comment": "Byte: `cmp byte ptr ds:[8E6h],1Bh` then `mov ds:[8E6h],cl` (code 0x45B/0x460) - previous-tick key, for the Escape-release check."
+        },
+        {
+          "offset": "0x8E7",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignOldInt09Vector",
+          "comment": "Byte 0x8E7 (zero): between PrevKeyAscii (0x8E6) and OldInt09Vector (0x8E8); unreferenced, presumably word-alignment filler for the far pointer."
+        },
+        {
+          "offset": "0x8E8",
+          "type": "words",
+          "count": 2,
+          "name": "OldInt09Vector",
+          "comment": "sub_1026 stores the INT 21h AH=35h result: `mov ds:[8EAh],es` / `mov ds:[8E8h],bx` (code 0x102E/0x1032); sub_1046 restores via `lds dx,dword ptr ds:[8E8h]` + AX=2509h (0x104A)."
+        },
+        {
+          "offset": "0x8EC",
+          "type": "words",
+          "count": 1,
+          "name": "HeldKeyMask",
+          "comment": "KeyboardISR: `or word ptr ds:[8ECh],cx` on make / `and ...,cx` (inverted) on break (code 0x10A2/0x10AA), CX = 1<<index into KeyboardScancodeTable."
+        },
+        {
+          "offset": "0x8EE",
+          "type": "bytes",
+          "length": 1,
+          "name": "LastKeyAscii",
+          "comment": "KeyboardISR writes the XLAT result (`mov ds:[8EEh],al`, code 0x1082) on make and 0 on break (0x1089); read at 0x457/0x4B6."
+        },
+        {
+          "offset": "0x8EF",
+          "type": "bytes",
+          "length": 16,
+          "name": "KeyboardScancodeTable",
+          "comment": "KeyboardISR: `mov bx,8EFh / mov cx,1` then loop `cmp byte ptr [bx],0FFh / je / cmp ah,[bx] / je / inc bx / shl cx,1 / jae` (code 0x1069-0x109A) - at most 16 entries (the carry out of CX ends the scan). 16 scancodes: Q A O P Space Esc Enter 1 2 3, 0x7C..0x79, 0x77, 0x4C."
+        },
+        {
+          "offset": "0x8FF",
+          "type": "bytes",
+          "length": 85,
+          "name": "ScancodeToAsciiTable",
+          "comment": "KeyboardISR: `mov al,ah / dec al / mov bx,8FFh / xlatb` (code 0x107A-0x1081): index = scancode-1. Contents are an ASCII map (0x1B for Esc, \"1234567890-=\", 0x7F, Tab, \"QWERTYUIOP[]\", CR, ...) up to scancode 0x55; ends at the next referenced variable 0x954."
+        },
+        {
+          "offset": "0x954",
+          "type": "words",
+          "count": 1,
+          "name": "PageFlipPending",
+          "comment": "Word: set 1 by sub_1584 (code 0x1584), cleared at 0x10BB/0x1AA3, tested `cmp word ptr ds:[954h],0` at 0x1A64 (VBlank page flip)."
+        },
+        {
+          "offset": "0x956",
+          "type": "words",
+          "count": 1,
+          "comment": "Word: `mov word ptr ds:[956h],ax` (code 0x1A7D) stores BOBBitmapSwap's AX after the swap; never read.",
+          "name": "BitmapSwapResult"
+        },
+        {
+          "offset": "0x958",
+          "type": "records",
+          "count": 1,
+          "struct": "BobSystem",
+          "name": "GalBobSystem",
+          "comment": "BOBS256 system record (BobSystem, 120h bytes) for all of GAL's drawing: `mov si,958h` to BOBInit (code 0x1159-0x1168, AX=2 bitmaps, BX=3 worlds, CX=1 routine, DX=1 font) and `mov bx,958h` for every BOBBitmapOpen/BOBWorldOpen/BOBDraw/BOBBitmapCopy/BOBFontOpen/BOBFontDraw/BOBBitmapSwap call. BOBInit lays the pools out directly behind it (0xA78...). All zero in the file. (Was one 0C00h-byte 'GalBobSystem' block.)"
+        },
+        {
+          "offset": "0xA78",
+          "type": "records",
+          "count": 2,
+          "struct": "BobBitmapSlot",
+          "name": "GalBitmapPool",
+          "comment": "BOBInit bitmap pool (2 records of 12h): handle 8000h = the double-buffered display (BitmapOpenParams0), 8001h = the background page (BitmapOpenParams1)."
+        },
+        {
+          "offset": "0xA9C",
+          "type": "records",
+          "count": 3,
+          "struct": "BobWorldSlot",
+          "name": "GalWorldPool",
+          "comment": "BOBInit world pool (3 records of 12h): WorldOpenParams0/1/2 (display, background, scroll view)."
+        },
+        {
+          "offset": "0xAD2",
+          "type": "records",
+          "count": 1,
+          "struct": "BobRoutineSlot",
+          "name": "GalRoutinePool",
+          "comment": "BOBInit routine pool (1 record of 0Ch); GAL never opens a routine object."
+        },
+        {
+          "offset": "0xADE",
+          "type": "records",
+          "count": 1,
+          "struct": "BobFontSlot",
+          "name": "GalFontPool",
+          "comment": "BOBInit font pool (1 record of 2Eh): font.dat, opened by OpenFontResource."
+        },
+        {
+          "offset": "0xB0C",
+          "type": "bytes",
+          "length": 2636,
+          "name": "UnusedBobWorkspace",
+          "comment": "Rest of the 0C00h bytes reserved behind GalBobSystem (0x958-0x1557); BOBInit's pools end at 0xB0C and nothing addresses this part."
+        },
+        {
+          "offset": "0x1558",
+          "type": "records",
+          "count": 1,
+          "name": "BitmapOpenParams0",
+          "comment": "BOBBitmapOpen parameter block (`mov si,1558h`, code 0x1172). BOBS256 CopyOpenParamsIntoSlot reads +0 width, +2 height, +4, +6 flags (bit0 = double-buffered: back page = pixels + pitch*height), +8/+0Ah pixel far pointer, +0Ch pitch; +0Eh is GAL's own handle field (result stored at 0x1181). 320x200, flags 1, A000:0000, pitch 80 = the double-buffered display (pages at 0 and 3E80h).",
+          "struct": "BobBitmapParams"
+        },
+        {
+          "offset": "0x1568",
+          "type": "records",
+          "count": 1,
+          "name": "BitmapOpenParams1",
+          "comment": "BOBBitmapOpen parameter block (`mov si,1568h`, code 0x11A6; handle -> +0Eh at 0x11B5): 320x200, flags 0, A000:7D00, pitch 80 = the background page (source of RestoreDirtyCellsFromBackground and CopyBackgroundRect).",
+          "struct": "BobBitmapParams"
+        },
+        {
+          "offset": "0x1578",
+          "type": "records",
+          "count": 1,
+          "name": "WorldOpenParams0",
+          "comment": "BOBWorldOpen parameter block (`mov si,1578h`, code 0x118C). BOBS256 reads +0/+2 extent (640x200), +4 bitmap handle (= BitmapOpenParams0 handle, stored at 0x1184), +6/+8 origin, +0Ah/+0Ch; +0Eh = GAL's handle field (0x119E). World 0 = display.",
+          "struct": "BobWorldParams"
+        },
+        {
+          "offset": "0x1588",
+          "type": "records",
+          "count": 1,
+          "name": "WorldOpenParams1",
+          "comment": "BOBWorldOpen parameter block (`mov si,1588h`, code 0x11C0): 640x200 on the background bitmap (+4 written at 0x11B8); handle -> +0Eh (0x11CF). World 1 = background page.",
+          "struct": "BobWorldParams"
+        },
+        {
+          "offset": "0x1598",
+          "type": "records",
+          "count": 1,
+          "name": "WorldOpenParams2",
+          "comment": "BOBWorldOpen parameter block (`mov si,1598h`, code 0x11D7; handle -> +0Eh at 0x11E6): 320x200, +4 = world 0's handle stored at 0x119B (BOBS256 masks it to index 0 = the display bitmap). Reconfigured by GalOpF_SetScrollWorld (0x94B-0x99F); +0/+2/+6/+8 read by DrawBobSprite for draw mode 2 (0x1669-0x1679). World 2 = scrolling view.",
+          "struct": "BobWorldParams"
+        },
+        {
+          "offset": "0x15A8",
+          "type": "records",
+          "count": 1,
+          "name": "UnusedDrawParams",
+          "comment": "18-byte BOBDraw parameter block with the same layout and values as FullScreenDrawParams (320, 200, 4, 80, 16000, 0:0, 0) except +10h = 1. No instruction or relocation addresses 0x15A8-0x15B9; unreferenced (a leftover parameter block).",
+          "struct": "BobDrawParams"
+        },
+        {
+          "offset": "0x15BA",
+          "type": "records",
+          "count": 1,
+          "name": "FullScreenDrawParams",
+          "comment": "BOBDraw parameter block (`mov si,15BAh`, code 0x1342). BOBS256 SnapshotDrawRect copies 9 words (18 bytes): +0 width, +2 height, +4, +6 source row pitch (width/4), +8 plane size, +0Ah/+0Ch pixel far pointer (written at 0x130E/0x1312), +0Eh row-copy variant, +10h = 0 plain planar copy / non-zero L2SS RLE sprite (BlitPlanarRect 0x564). 320x200 planar screen.",
+          "struct": "BobDrawParams"
+        },
+        {
+          "offset": "0x15CC",
+          "type": "records",
+          "count": 1,
+          "name": "SpriteDrawParams",
+          "comment": "BOBDraw parameter block for DrawBobSprite (`mov si,15CCh`, code 0x1697/0x16B7): width/height/width4/planeSize/pixels filled at 0x1628-0x1649, +0Eh = BOB +0Dh (0x16A2/0x16C2), +10h = 1 (L2SS RLE sprite path). Same 18-byte layout as FullScreenDrawParams.",
+          "struct": "BobDrawParams"
+        },
+        {
+          "offset": "0x15DE",
+          "type": "records",
+          "count": 1,
+          "name": "BitmapCopyParams",
+          "comment": "BOBBitmapCopy parameter block (`mov si,15DEh`, code 0x1523), written by CopyBackgroundRect (0x1503-0x1515). BOBBitmapCopy pushes all 8 words (BOBS256 0x21B1-0x21C5) but only reads +0..+0Ah; +0Ch/+0Eh (file value A000:BB80) are never read.",
+          "struct": "BobCopyParams"
+        },
+        {
+          "offset": "0x15EE",
+          "type": "words",
+          "count": 2,
+          "name": "DisplayPageOffsets",
+          "comment": "VRAM page start offsets: initialised 0x3E80 / 0 (code 0x11E9/0x11EF) and swapped by the VBlank page flip (0x1A80-0x1A8B); [15F0h] is passed to FlipDisplayStartAddress (0x1A9C)."
+        },
+        {
+          "offset": "0x15F2",
+          "type": "pointers",
+          "count": 2,
+          "name": "CellMapPtrs",
+          "comment": "Two words swapped together with DisplayPageOffsets (code 0x1A8E-0x1A99): pointers to the two 1000-byte cell maps (file values 0x19DE and 0x15F6, each with a shared mode-1 simple relocation). [15F2h] is the map FillRectInByteMap writes (0x195A)."
+        },
+        {
+          "offset": "0x15F6",
+          "type": "bytes",
+          "length": 1000,
+          "name": "CellMap0",
+          "comment": "40x25 byte map (40-byte rows: `mov ax,28h / mul dx` and `add di,28h` in FillRectInByteMap). InitLevelSession fills both maps with 1 in one go: `mov al,1 / mov cx,7D0h / mov di,15F6h / rep stosb` (code 0x11F7-0x11FF) = 2000 bytes = two 1000-byte maps; the second starts at 0x19DE (CellMapPtrs)."
+        },
+        {
+          "offset": "0x19DE",
+          "type": "bytes",
+          "length": 1000,
+          "name": "CellMap1",
+          "comment": "Second 40x25 byte map; see CellMap0 (pointer value 0x19DE in CellMapPtrs, filled by the same 2000-byte rep stosb)."
+        },
+        {
+          "offset": "0x1DC6",
+          "type": "words",
+          "count": 2,
+          "name": "L2SITablePtr",
+          "comment": "Far pointer (segment at 0x1DC6, offset at 0x1DC8) to the L2SI table in the sprite buffer: `mov ds:[1DC6h],ax`(=ES) / `mov ds:[1DC8h],di` (code 0x1249/0x124C, GetMemPointer of handle [0x23F0] at offset [0x2400] = L2SI start). Read by DrawBobSprite (0x15CE/0x15F8) and GalOpFFFF_SetAnimFrame (0xE62/0xE6E). NOT a loader-callback table."
+        },
+        {
+          "offset": "0x1DCA",
+          "type": "words",
+          "count": 2,
+          "comment": "Far pointer (segment 0x1DCA, offset 0x1DCC) to the L2TI table in the text buffer: handle [0x23F2] + [0x2406] (code 0x1250-0x1271). Segment read by DrawBobText (0x1711/0x1756) and GalOpFFF_SetTextMessage (0xD93).",
+          "name": "L2TITablePtr"
+        },
+        {
+          "offset": "0x1DCE",
+          "type": "words",
+          "count": 2,
+          "comment": "Far pointer (segment 0x1DCE, offset 0x1DD0) to the L2PI table in the palette buffer: handle [0x23F4] + [0x240C] (code 0x1275-0x1296); read by DrawBobPaletteFade (0x178E/0x17AB).",
+          "name": "L2PITablePtr"
+        },
+        {
+          "offset": "0x1DD2",
+          "type": "words",
+          "count": 1,
+          "comment": "Word: GetMemPointer DI result stored at code 0x123F/0x1264/0x1289 (scratch)."
+        },
+        {
+          "offset": "0x1DD4",
+          "type": "bytes",
+          "length": 768,
+          "name": "WorkPalette",
+          "comment": "256-colour RGB palette buffer: uploaded to the DAC by sub_18CB (`mov si,1DD4h`, code 0x1591; 3 bytes per colour, CL=0 means 256); FadePaletteToBlack walks `mov cx,300h` bytes from 0x1DD4 (0x14BF-0x14CD); filled by rep movsb of 0x300 bytes at 0x17A0-0x17B4 via `mov di,1DD4h` (0x129A)."
+        },
+        {
+          "offset": "0x20D4",
+          "type": "bytes",
+          "length": 1,
+          "name": "Unreferenced20D4",
+          "comment": "Byte 0x20D4 (zero) between WorkPalette (300h bytes from 0x1DD4) and SavedPalette (0x20D5); unreferenced."
+        },
+        {
+          "offset": "0x20D5",
+          "type": "bytes",
+          "length": 768,
+          "name": "SavedPalette",
+          "comment": "256-colour palette snapshot: `mov di,20D5h / xor cx,cx / CALLF 18E9h` (code 0xF25-0xF28) reads all 256 DAC entries (3 bytes each, CL=0 -> 256) into it; read back at 0x17C0 (mono conversion, `mov cx,100h`) and 0x1806."
+        },
+        {
+          "offset": "0x23D5",
+          "type": "bytes",
+          "length": 1,
+          "name": "Unreferenced23D5",
+          "comment": "Byte 0x23D5 (zero) between SavedPalette (ends 0x23D5) and FontFileName (0x23D6); unreferenced."
+        },
+        {
+          "offset": "0x23D6",
+          "type": "string",
+          "length": 9,
+          "name": "FontFileName",
+          "comment": "\"font.dat\",0 - opened twice with `mov dx,23D6h / mov ah,3Dh` (code 0x10C1, 0x1123) by InitLevelSession."
+        },
+        {
+          "offset": "0x23DF",
+          "type": "words",
+          "count": 3,
+          "name": "FontFileBuffer",
+          "comment": "`mov ds:[23DFh],di` / `mov ds:[23E1h],ax` (=ES) (code 0x10FD/0x1101) = far pointer of the 0x4650-byte font buffer, `mov ds:[23E3h],bx` (0x10E7) = its AllocMem handle (freed at 0x3FE)."
+        },
+        {
+          "offset": "0x23E5",
+          "type": "bytes",
+          "length": 1,
+          "name": "FadeInProgress",
+          "comment": "Byte: set 1/0 around palette fades (code 0x14C5/0x14FD, 0x1780, 0x1842); tested at 0x158A before re-uploading WorkPalette."
+        },
+        {
+          "offset": "0x23E6",
+          "type": "bytes",
+          "length": 3,
+          "name": "Unreferenced23E6",
+          "comment": "Bytes 0x23E6-0x23E8 = \"???\" (3Fh x3) between FadeInProgress and CrtcPorts; no instruction or relocation addresses them. Unreferenced (perhaps a placeholder string)."
+        },
+        {
+          "offset": "0x23E9",
+          "type": "words",
+          "count": 2,
+          "name": "CrtcPorts",
+          "comment": "sub_1A4E: reads the CRTC base port from BIOS 0040:0063 into [23E9h] and base+6 (input status) into [23EBh] (code 0x1A58/0x1A5F); [23E9h] used for the start-address OUTs at 0x1AAF."
+        },
+        {
+          "offset": "0x23ED",
+          "type": "bytes",
+          "length": 3,
+          "name": "Unreferenced23ED",
+          "comment": "Bytes 0x23ED-0x23EF (zero) between CrtcPorts and IffBufferHandles. Only reference: InitLevelSession's `mov bx,23EEh` (code 0x1228), immediately overwritten by `mov bx,ds:[23F0h]` - a dead load. Unreferenced otherwise."
+        },
+        {
+          "offset": "0x23F0",
+          "type": "words",
+          "count": 3,
+          "name": "IffBufferHandles",
+          "comment": "[23F0h]: AllocMem handle (code 0x1B20), freed at 0x1B63; 0x23F2/0x23F4: handles written through ConfiguredBufferTable (6000 / 12000 bytes) and read at 0x1250/0x1275 and by the IFF section handlers (0x1E3A, 0x1EFD ...)."
+        },
+        {
+          "offset": "0x23F6",
+          "type": "words",
+          "count": 12,
+          "name": "IffLoadState",
+          "comment": "12 words zeroed/initialised by sub_1B74 before ParseIFF (code 0x1B94-0x1BC4: 23F6 <- [23F0h], 23F8..240C <- 0) and advanced by the IFF section handlers (e.g. `add word ptr ss:[2402h],ax` 0x1E57, `add ...[2408h]` 0x1F1A). Read back at 0x1243/0x1268/0x128D as section offsets."
+        },
+        {
+          "offset": "0x240E",
+          "type": "bytes",
+          "length": 6,
+          "name": "Unreferenced240E",
+          "comment": "Bytes 0x240E-0x2413 (zero) after IffLoadState (12 words from 0x23F6) and before IffSectionCount (0x2414); no instruction or relocation addresses them."
+        },
+        {
+          "offset": "0x2414",
+          "type": "words",
+          "count": 1,
+          "name": "IffSectionCount",
+          "comment": "Each IFF section handler reads 2 bytes into it (`mov di,2414h / mov ax,ss / mov es,ax / mov ax,2 / CALLF ReadBytes`, e.g. code 0x1E1F-0x1E2B) and uses it as a loop count (`mov cx,word ptr ss:[2414h]`, 0x1E5C)."
+        },
+        {
+          "offset": "0x2416",
+          "type": "bytes",
+          "length": 256,
+          "name": "Unreferenced2416",
+          "comment": "Bytes 0x2416-0x2515 (256 zero bytes) between IffSectionCount and FontOpenParams; no instruction or relocation addresses them. Unreferenced (perhaps a reserved buffer)."
+        },
+        {
+          "offset": "0x2516",
+          "type": "records",
+          "count": 1,
+          "name": "FontOpenParams",
+          "fields": [
+            {
+              "name": "charWidth",
+              "type": "word"
+            },
+            {
+              "name": "charHeight",
+              "type": "word"
+            },
+            {
+              "name": "glyphType",
+              "type": "word"
+            },
+            {
+              "name": "lineGap",
+              "type": "word"
+            },
+            {
+              "name": "flags",
+              "type": "word"
+            },
+            {
+              "name": "glyphData",
+              "type": "far"
+            },
+            {
+              "name": "charMap",
+              "type": "far"
+            },
+            {
+              "name": "widthTable",
+              "type": "far"
+            }
+          ],
+          "comment": "BOBFontOpen parameter block (`mov si,2516h`, code 0x2159); BOBS256 copies 16h bytes into the font record (0x35C-0x364). Fields per BOBS256: +0 glyph width 16, +2 height 11, +4 glyph routine type (0FFh -> GlyphDrawRoutineTypeFF), +6 extra line spacing 1 (0x10CE), +8 flags 2 = proportional (width table used, 0x10B0), +0Ah glyph data far pointer (written by OpenFontResource, 0x214C/0x2150), +0Eh character remap table (0:0 = none, 0x107B), +12h far pointer to CharWidthTable (mode-1/mode-0 simple relocations at 0x2528/0x252A)."
+        },
+        {
+          "offset": "0x252C",
+          "type": "words",
+          "count": 1,
+          "name": "FontHandle",
+          "comment": "`mov word ptr ds:[252Ch],ax` (code 0x2192, BOBFontOpen result) and `mov ax,ds:[252Ch]` before BOBFontDraw (0x23EA)."
+        },
+        {
+          "offset": "0x252E",
+          "type": "bytes",
+          "length": 96,
+          "name": "CharWidthTable",
+          "comment": "Proportional font widths for chars 0x20-0x7F: `sub al,20h / mov bx,252Eh / add bx,ax / mov al,[bx]` (code 0x21E6-0x21ED and 0x2425-0x242C); the renderer only indexes printable chars (>=0x20, <=0x7F at 0x2438) -> 96 entries."
+        },
+        {
+          "offset": "0x258E",
+          "type": "words",
+          "count": 4,
+          "name": "TextBox",
+          "comment": "Text box x, y, width, height: loaded from the string by control code 7 (code 0x2350-0x236B), read at 0x220F/0x2213/0x22C9/0x23DF."
+        },
+        {
+          "offset": "0x2596",
+          "type": "bytes",
+          "length": 1,
+          "name": "TextAlignMode",
+          "comment": "Byte: 4/5/6 = left/centre/right-justify state (code 0x22A7, 0x22BD, 0x230A), tested at 0x21C5/0x21CF/0x222B."
+        },
+        {
+          "offset": "0x2597",
+          "type": "bytes",
+          "length": 1,
+          "comment": "Byte: 9 or 0x0A (control codes 9/10, code 0x238A/0x2392), tested at 0x21F3/0x221B/0x243C - word-wrap mode.",
+          "name": "TextWrapMode"
+        },
+        {
+          "offset": "0x2598",
+          "type": "bytes",
+          "length": 1,
+          "comment": "Byte: 0x0B or 0x0C (control codes 11/12, code 0x239A/0x23A2), initialised to 0x0C at 0x21B8."
+        },
+        {
+          "offset": "0x2599",
+          "type": "bytes",
+          "length": 1,
+          "comment": "Byte: 2 or 3 (control codes 2/3, code 0x2297/0x229F), initialised to 3 at 0x21BD."
+        },
+        {
+          "offset": "0x259A",
+          "type": "words",
+          "count": 1,
+          "name": "TextLineWidth",
+          "comment": "Word: running pixel width of the current line (`add word ptr ds:[259Ah],ax`, code 0x21EF), cleared at 0x21A1."
+        },
+        {
+          "offset": "0x259C",
+          "type": "bytes",
+          "length": 80,
+          "name": "TextLineBuffer",
+          "comment": "Line buffer: chars stored with `mov [di],al / inc di` from `mov di,259Ch` (code 0x21C2/0x21E1); cleared as 0x28 words (`mov di,259Ch / mov cx,28h`, 0x240B-0x2419) = 80 bytes; pointed to by FontDrawParams+8."
+        },
+        {
+          "offset": "0x25EC",
+          "type": "records",
+          "count": 1,
+          "name": "FontDrawParams",
+          "comment": "BOBFontDraw parameter block (`mov si,25ECh`, code 0x23F1). BOBS256 reads +0 (non-zero = use BOBRoutineDraw with that routine handle), +2 x, +4 y (pen, kept in 0x25EE/0x25F0 by the text renderer), +6 colour word (text control code 8, 0x2382), +8 far pointer to the text = TextLineBuffer (mode-1 reloc at 0x25F4, mode-0 at 0x25F6).",
+          "struct": "BobFontDrawParams"
+        },
+        {
+          "offset": "0x25F8",
+          "type": "bytes",
+          "length": 12,
+          "name": "Unreferenced25F8",
+          "comment": "Bytes 0x25F8-0x2603 (word 21h, then zeros) after FontDrawParams (12 bytes from 0x25EC: BOBFontDraw reads +0..+0Bh only) and before TextOrigin; no instruction or relocation addresses them."
+        },
+        {
+          "offset": "0x2604",
+          "type": "words",
+          "count": 3,
+          "name": "TextOrigin",
+          "comment": "sub_2196 entry stores AX/BX/CX: `mov ds:[2604h],ax` / `[2606h],bx` / `[2608h],cx` (code 0x2196-0x219D); 2604/2606 are added to x/y around BOBFontDraw (0x23D1-0x23DB), 2608 is passed as CX (0x23ED)."
+        }
+      ]
+    }
+  }
+}

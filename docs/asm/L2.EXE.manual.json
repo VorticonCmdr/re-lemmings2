@@ -1,0 +1,1794 @@
+{
+  "module": "L2.EXE",
+  "sections": {
+    "image": {
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "entry",
+          "kind": "entry",
+          "comment": "entry: MZ entry point of the kernel - boot sequence, then exit.\nIn: ES = PSP (DOS) | Out: never returns (INT 21h AX=4C00h at 0x30) | Destroys: everything\nDetails: DS = kernel data segment (MZ-relocated 1EEh at 0x1); zeroes ConsoleAliasCount (DS:653h) and ConsoleHistoryIndex (DS:610h); INT 21h AH=4Ah shrinks the program block to 640h paragraphs (0x10-0x15). Then PrintBanner, InitMemory, InitKernel (which moves SS:SP into the 64 KB shared/stack block), BindAutorunModule, RunBootScript, CallAutoClose, ShutdownMemory, exit code 0. Offset 0x29 (`push cs; call CallAutoClose`) is also the far return address that KernelError (0x123) and Cmd_Exit (0x501) push, so every fatal error and the `exit` script command finish through AutoClose + ShutdownMemory + exit 0."
+        },
+        {
+          "offset": "0x35",
+          "name": "FatalErrorExit",
+          "kind": "entry",
+          "comment": "FatalErrorExit: print a CS-relative message and terminate.\nIn: SI = offset of a NUL-terminated message in the kernel code segment | Out: never returns | Destroys: everything\nDetails: reached by `JMPF 0035h` from AddPendingFixup (0x1211, MZ-relocated segment word) when the pending-fixup pool is full. ShutdownMemory, then PrintZFromCS (CALLF 00F7h at 0x3A prints CS:SI), then INT 21h AX=4C00h - exit code 0 despite the error, and unlike KernelError it does not call AutoClose, so AUTORUN's saved interrupt vectors and video mode are not restored."
+        },
+        {
+          "offset": "0x44",
+          "name": "BindAutorunModule",
+          "kind": "entry",
+          "comment": "BindAutorunModule: bind autorun.rko if it exists and call its \"autorun\" public.\nIn: DS = kernel data | Out: none | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: INT 21h AX=3D00h on szAutorunFile (DS:0A65h, 0x44-0x4A) only as an existence probe - on CF it returns silently (0x4C); otherwise closes the handle (AH=3Eh, 0x50), calls BindModule (DS:DX = \"autorun.rko\", ES = DS, 0x54-0x59) and CallPublic(\"autorun\", DS:SI = DS:0A71h, 0x5E-0x61). Far (RETF), called with push cs at 0x22."
+        },
+        {
+          "offset": "0x67",
+          "name": "RunBootScript",
+          "kind": "entry",
+          "comment": "RunBootScript: run boot.rkb if it exists.\nIn: DS = kernel data | Out: CF from RunScript (ignored by entry) | Destroys: everything RunScript destroys\nDetails: existence probe of szBootScriptFile \"boot.rkb\" (DS:0A83h) via INT 21h AX=3D00h + AH=3Eh (0x67-0x75); if present sets argv[0] (ConsoleArgv, DS:613h) to szBootScriptName \"boot\" (0x77-0x7A) and calls RunScript, which appends \".rkb\" itself. If missing, returns without error. Far."
+        },
+        {
+          "offset": "0x83",
+          "name": "CallAutoClose",
+          "kind": "entry",
+          "comment": "CallAutoClose: CallPublic(\"autoclose\").\nIn: DS = kernel data | Out: CF set if no public \"autoclose\" is registered (ignored) | Destroys: AX, BX, CX, DX, SI, DI, ES (CallPublic returns its lookup registers, not the caller's)\nDetails: `mov si,0A79h` (szAutoclosePublic) + CALLF CallPublic (0x83-0x86). AUTORUN.RKO's AutoClose restores the video mode/page and the INT 08h/09h/33h vectors. Far; reached from entry 0x2A and, via the pushed return address 0029h, from KernelError and Cmd_Exit."
+        },
+        {
+          "offset": "0x8C",
+          "name": "PrintBanner",
+          "kind": "entry",
+          "comment": "PrintBanner: print the \"Lemmings 2 loading ...\" banner.\nIn: none | Out: none | Destroys: AX, BX, CX, DX, SI, DI, ES, BP (PrintF's set; DS preserved by PrintFFromCS)\nDetails: `mov si,95h` + CALLF PrintFFromCS (0x8C-0x8F) with no arguments. Far."
+        },
+        {
+          "offset": "0xC8",
+          "name": "PrintFFromCS",
+          "kind": "entry",
+          "comment": "PrintFFromCS: PrintF with the format string in the kernel code segment.\nIn: CS:SI -> format string; PrintF arguments on the stack above the far return address | Out: arguments consumed by the format are popped (as PrintF) | Destroys: AX, BX, CX, DX, SI, DI, ES, BP (DS is preserved)\nDetails: pops its own far return address into PrintFFromCS_SavedFrame (cs:0F1h IP, cs:0F3h CS) and saves DS at cs:0F5h (0xC8-0xD2), sets DS = CS, CALLF PrintF, restores DS and pushes the saved return address back before RETF (0xE0-0xF0). This leaves the caller's arguments directly under PrintF's own return address. Not re-entrant (one static save area). Far."
+        },
+        {
+          "offset": "0xF7",
+          "name": "PrintZFromCS",
+          "kind": "entry",
+          "comment": "PrintZFromCS: PrintZ with the string in the kernel code segment.\nIn: CS:SI -> NUL-terminated string | Out: SI -> byte after the NUL | Destroys: AX, DL, SI (DS preserved)\nDetails: push ds; DS = CS; CALLF PrintZ; pop ds (0xF7-0x101). Far."
+        },
+        {
+          "offset": "0x103",
+          "name": "KernelError",
+          "kind": "entry",
+          "comment": "KernelError: kernel public - fatal error terminator (\"Press any key\", then shut down).\nIn: none (callers print their message first) | Out: never returns to the caller | Destroys: everything; SS:SP is reset\nDetails: DS = kernel data (0x103); GetMemPointer(KernelStackHandle DS:0AF8h, offset 0) (0x108-0x110; on failure JMPF MemError); SS = that block, SP = 0FFEh, i.e. the stack is discarded and restarted at the top of the shared/stack segment (0x11C-0x120); pushes CS:0029h as a fake far return address (0x123-0x127); prints szPressAnyKey with INT 21h AH=9 (0x128-0x12D); polls INT 21h AH=6 DL=FFh until a key arrives (0x12F-0x135); RETF lands at entry 0x29: CallAutoClose, ShutdownMemory, exit code 0. Reached by a near jmp from DOSError (0xA16) and by JMPF from MemError (0x187D), EmsError (0x1B5B), BindModule_RegisterExports (0xE69), BindModule_ReadSharedChunk (0xEE6), InternNameGetId (0x1340), and from AUTORUN.RKO's ErrorHandler."
+        },
+        {
+          "offset": "0x138",
+          "name": "ConsoleLoop",
+          "kind": "entry",
+          "comment": "ConsoleLoop: interactive \"#\" console loop - dead code in the retail kernel.\nIn: none | Out: CF from the last command (RETF) | Destroys: everything\nDetails: DS = kernel data (`mov ax,1EEh`, MZ relocation at 0x139), then ConsolePromptAndRead + ExecuteCommandLine until a handler returns CF (quit/q) (0x13D-0x145). Its instruction boundary is confirmed by the relocation, but nothing references 0x138 (no call, jump, far pointer or relocated word holds 0138h; no module imports a console entry) - the \"#\" prompt, line editor, history and alias expansion are unreachable; commands only run from .RKB scripts (RunScript)."
+        },
+        {
+          "offset": "0x148",
+          "name": "ConsolePromptAndRead",
+          "kind": "entry",
+          "comment": "ConsolePromptAndRead: print \"#\" and read one console line, then CR LF (dead code, only ConsoleLoop calls it).\nIn: DS = kernel data | Out: ConsoleLineLength/ConsoleLineText (DS:0Fh/10h) filled | Destroys: everything except DS\nDetails: PrintZFromCS(szConsolePrompt) (0x148), ConsoleReadLine with DX = 0Eh (the {max, count, text} buffer at DS:0Eh, 0x14F), then falls through into PrintCrLf. Far."
+        },
+        {
+          "offset": "0x156",
+          "name": "PrintCrLf",
+          "kind": "entry",
+          "comment": "PrintCrLf: print CR LF.\nIn: none | Out: none | Destroys: AX, DL, SI\nDetails: PrintZFromCS(szCrLf) (0x156-0x15A). Far; also the tail of ConsolePromptAndRead and called by Cmd_LPublics/Cmd_LNames."
+        },
+        {
+          "offset": "0x163",
+          "name": "ConsoleReadLine",
+          "kind": "entry",
+          "comment": "ConsoleReadLine: line editor with history and key aliases (dead code; only ConsolePromptAndRead calls it).\nIn: DS:DX -> DOS-style buffer {max byte, count byte, text} (always DS:0Eh) | Out: buffer count/text set (no NUL); line copied into the next ConsoleHistory slot | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: keys come from ConsoleGetKey (CALLF 1985h, 0x16A) and are echoed with PutChar. CR or LF ends the line (0x176-0x181 -> 0x26B); BS (08h) deletes (0x29B); AL = 48h/50h recalls the previous/next history entry (0x18B-0x191, 0x1E8-0x24B) - these are the Up/Down scan codes that INT 21h AH=6 delivers after a 00h prefix, but a typed \"H\" or \"P\" matches too; input stops at max chars (`cmp bl,[di]` 0x193). When ConsoleAliasCount != 0 (0x16F) a key equal to an alias record's key byte types that record's command and submits it (0x1A7-0x1E6). On submit (0x26B) count is stored and max+count+text are copied to ConsoleHistory + 256*ConsoleHistoryIndex, index wrapping 0-4 (0x276-0x295). Far."
+        },
+        {
+          "offset": "0x24E",
+          "name": "ConsoleEraseLine",
+          "kind": "entry",
+          "comment": "ConsoleEraseLine: erase the current input on screen.\nIn: BX = characters typed, DS:SI -> line text | Out: BX = 0 | Destroys: AX (and DL via PutChar)\nDetails: for each typed char writes a space into the buffer and echoes 08h through PutChar (which itself prints BS, space, BS) (0x253-0x266). Near; used by the history keys in ConsoleReadLine (0x1E8/0x1FD)."
+        },
+        {
+          "offset": "0x2A9",
+          "name": "ExecuteCommandLine",
+          "kind": "entry",
+          "comment": "ExecuteCommandLine: tokenize ConsoleLineText and run it as a console command or script.\nIn: DS = kernel data; ConsoleLineLength (DS:0Fh) / ConsoleLineText (DS:10h) | Out: CF set = the command asked to stop (quit/q); CF clear otherwise | Destroys: everything except DS\nDetails: a line starting with \"#\" is a comment (0x2B2). Tokens are split on space/tab, NUL-terminated in place and lowercased (A-Z: `sub al,0E0h` = +20h, 0x2D7-0x2E1); their offsets go to ConsoleArgv (`mov di,613h ... stosw` 0x2B7/0x2D4), the count to ConsoleArgc (0x2FF). No bound on the token count. With at least one token, DispatchConsoleCommand(ES:DI = KernelCommandTable, 0x303-0x30B); ZF clear (no such command) tail-jumps to RunScript, which treats argv[0] as <name>.rkb (0x310). Empty or comment lines return CF clear (0x314). Far."
+        },
+        {
+          "offset": "0x316",
+          "name": "PrintUnknownCommand",
+          "kind": "entry",
+          "comment": "PrintUnknownCommand: print \"Error: Unknown Command\".\nIn: none | Out: CF clear | Destroys: AX, DL, SI\nDetails: `mov si,32Ah` then PrintZFromCS; the shared tail at 0x319 (print CS:SI, clc, retf) is also used by Cmd_Call (0x566) and PrintUsage. Reached by jumps from RunScript (0x470, script not found) and Cmd_Call (0x556). Far."
+        },
+        {
+          "offset": "0x31F",
+          "name": "PrintUsage",
+          "kind": "entry",
+          "comment": "PrintUsage: print \"usage :-\" followed by a usage string.\nIn: SI = CS offset of the command-specific usage string | Out: CF clear | Destroys: AX, DL, SI\nDetails: prints szUsagePrefix (0x320-0x324), then jumps to PrintUnknownCommand's tail at 0x319 to print CS:SI and return CF clear. Reached by `jmp` from Cmd_Bind (0x531), Cmd_Call (0x56C) and Cmd_Alias (0x675), never called. Far (RETF)."
+        },
+        {
+          "offset": "0x34E",
+          "name": "DispatchConsoleCommand",
+          "kind": "entry",
+          "comment": "DispatchConsoleCommand: find argv[0] in a chain of command tables and call its handler.\nIn: ES:DI -> command-table record (KernelCommandTable layout); DS = kernel data; ConsoleArgv/ConsoleArgc set | Out: ZF set = found and handled (CF = the handler's CF); ZF clear = not found | Destroys: AX, BX, CX, SI, DI, ES (plus whatever the handler destroys)\nDetails: first recurses into the next table of the chain (far pointer at +0, 0x350-0x360), so tables added later by AddCmndTable are searched before earlier ones. Then walks the table's name list (`les di,es:[di+8]` 0x36A) with CompareNameCaseInsensitive, counting names in AH, until a name starting with 80h (0x373). On a match: handler = table+0Ch far pointer list entry 4*index (0x382-0x390), called far with AX = argc and SI -> ConsoleArgv (0x392-0x398); the returned flags are kept and ZF is forced on (0x39B-0x3A1). The kernel's own name list ends with 0Ah, not 80h, so a miss scans on past it (see KernelCommandNamesEnd). Far, recursive."
+        },
+        {
+          "offset": "0x412",
+          "name": "AddCmndTable",
+          "kind": "entry",
+          "comment": "AddCmndTable: kernel public - append a console command table to the chain.\nIn: ES:DI -> 16-byte command-table record laid out like KernelCommandTable (+0 next far pointer, +4 unused, +8 far pointer to the name list, +0Ch far pointer to a list of far handler pointers) | Out: none | Destroys: nothing (all registers and flags preserved, 0x412-0x41B / 0x43C-0x445)\nDetails: follows next pointers from KernelCommandTable (`mov si,3ABh` with DS = CS, 0x41C-0x42C) to the last record, stores ES:DI there (0x42E-0x430) and zeroes the new record's own next pointer (0x433-0x438). The name list must end with a name starting with 80h (DispatchConsoleCommand 0x373). Handlers are called far with AX = argc, DS = kernel data, SI -> ConsoleArgv, and return CF set to stop the current script. No shipped module imports AddCmndTable, and commands only come from .RKB scripts. Far."
+        },
+        {
+          "offset": "0x447",
+          "name": "RunScript",
+          "kind": "entry",
+          "comment": "RunScript: execute <argv[0]>.rkb line by line.\nIn: DS = kernel data; argv[0] (ConsoleArgv[0], DS:613h) -> script base name | Out: CF from the last line at EOF; CF clear if a line returned CF (quit/q) | Destroys: everything except DS\nDetails: copies up to 8 chars of argv[0] to ScriptNameBuffer (DS:0A55h) and appends \".rkb\" + NUL (0x447-0x465); INT 21h AX=3D00h, failure -> PrintUnknownCommand (0x470). Handle -> ScriptFileHandle (0x473). Reads one byte at a time (INT 21h AH=3Fh, CX=1) into ConsoleLineText, counting in ConsoleLineLength (0x478-0x4CA): LF executes the line via ExecuteCommandLine (0x4AF-0x4B9), CR is dropped (0x4BB-0x4C0). A line that returns CF closes the script and returns CF clear (0x4CC-0x4DE), so \"quit\" ends only the current (possibly nested) script. At EOF the file is closed, ConsoleLineLength is incremented once more (0x4A1) and ExecuteCommandLine is tail-jumped: an off-by-one that appends one stale buffer byte to an unterminated last line, and after an LF-terminated last line runs a 1-character line made of the previous line's first byte (ConsoleLineText[0]) - harmless for the shipped scripts, whose \"exit\"/\"quit\" ends them first. Nested scripts recurse through ExecuteCommandLine -> RunScript; ScriptFileHandle is a single global, overwritten by the inner script. DOS errors -> JMPF DOSError. Far."
+        },
+        {
+          "offset": "0x4DF",
+          "name": "Cmd_Quit",
+          "kind": "entry",
+          "comment": "Cmd_Quit: console command \"quit\"/\"q\" (KernelCommandHandlers[0]/[1]).\nIn: AX = argc, DS:SI -> ConsoleArgv (unused) | Out: CF set (stop the current script) | Destroys: nothing\nDetails: `stc; retf`. RunScript then closes the script and returns to its caller - EDITOR.RKB ends with \"quit\", which returns control to BOOT.RKB."
+        },
+        {
+          "offset": "0x4E1",
+          "name": "Cmd_Exit",
+          "kind": "entry",
+          "comment": "Cmd_Exit: console command \"exit\" (KernelCommandHandlers[8]) - shut the game down.\nIn: none used | Out: does not return to the script; RETF goes to entry 0x29 | Destroys: everything; SS:SP reset\nDetails: same stack reset as KernelError: DS = kernel data, GetMemPointer(KernelStackHandle) -> SS, SP = 0FFEh (0x4E1-0x4FE), fake far return CS:0029h (0x501-0x505); closes ScriptFileHandle if nonzero (0x506-0x512). The RETF runs CallAutoClose, ShutdownMemory and exits with code 0. BOOT.RKB ends with \"exit\"."
+        },
+        {
+          "offset": "0x51A",
+          "name": "Cmd_Bind",
+          "kind": "entry",
+          "comment": "Cmd_Bind: console command \"bind <filename>\" (KernelCommandHandlers[2]).\nIn: DS = kernel data; ConsoleArgc/ConsoleArgv | Out: CF clear | Destroys: everything BindModule destroys\nDetails: argc must be 2 (`cmp ds:[611h],2` 0x51A), else PrintUsage(szUsageBind); BindModule(DS:DX = argv[1], ES = DS) (0x521-0x527). Bind errors never return here (DOSError/MemError/KernelError)."
+        },
+        {
+          "offset": "0x546",
+          "name": "Cmd_Call",
+          "kind": "entry",
+          "comment": "Cmd_Call: console command \"call <public>\" (KernelCommandHandlers[3]).\nIn: DS = kernel data; ConsoleArgc/ConsoleArgv | Out: CF clear | Destroys: everything (the public is called with whatever registers are live)\nDetails: argc must be 2 (0x546), else PrintUsage(szUsageCall). CheckNameAlreadyRegistered(argv[1]) - a name never seen prints \"Error: Unknown Command\" (0x556); ResolvePublicAddress - a known name that is not a public prints szPublicNotFound (0x563); otherwise `call dword ptr es:[di]` (0x55E) with DS = kernel data, SI -> the name, AX = name id. No arguments can be passed. BOOT.RKB's \"call coldstart\" starts the game through here."
+        },
+        {
+          "offset": "0x592",
+          "name": "Cmd_Avail",
+          "kind": "entry",
+          "comment": "Cmd_Avail: console command \"avail\" (KernelCommandHandlers[7]) - print free memory.\nIn: DS = kernel data | Out: none (DS preserved) | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: GetFreeMem, then PrintF(szAvailReport) (0x592-0x5A7). AX is overwritten at 0x598 with the negated SharedWriteOffset (data space, which GetFreeMem already returned in SI) before `push bx; push cx; push ax; push dx`, so the main-memory %ld prints DX:(data space) instead of DX:AX - original bug; the EMS figure (CX:BX) and the %d data-area word (the first push) are right; the leftover DS word is popped back (0x5AC)."
+        },
+        {
+          "offset": "0x60D",
+          "name": "Cmd_Alias",
+          "kind": "entry",
+          "comment": "Cmd_Alias: console command \"alias <command> <asciicode>\" (KernelCommandHandlers[6]).\nIn: DS = kernel data; ConsoleArgc/ConsoleArgv | Out: CF from the last instruction (not set deliberately) | Destroys: AX, BX, CX, SI, DI\nDetails: argc must be 3 (0x60D), else PrintUsage(szUsageAlias). Skips the existing ConsoleAliasCount NUL-terminated records (0x614-0x625), increments the count (0x627), parses argv[2] as 1-3 decimal digits (MulAxBy10, 0x62B-0x658) into the record's key byte, then copies argv[1] with every \".\" replaced by a space (0x65D-0x66F), so \"bind.vga.rko\" becomes \"bind vga.rko\". No bound check against the 1 KB ConsoleAliasTable. Only the (dead) ConsoleReadLine consults aliases."
+        },
+        {
+          "offset": "0x696",
+          "name": "MulAxBy10",
+          "kind": "entry",
+          "comment": "MulAxBy10: AX = AX * 10.\nIn: AX | Out: AX = AX*10 (mod 10000h) | Destroys: BX, flags\nDetails: (AX*2) + (AX*8) with shifts (0x696-0x69E). Far (RETF), called with push cs by Cmd_Alias."
+        },
+        {
+          "offset": "0x6A1",
+          "name": "Cmd_LPublics",
+          "kind": "entry",
+          "comment": "Cmd_LPublics: console command \"lpublics\" (KernelCommandHandlers[4]) - list the publics table.\nIn: DS = kernel data | Out: CF clear | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: GetMemPointer(PublicsTableHandle, 0) (0x6A1-0x6A9); for each of PublicsCount 8-byte records prints szLPublicsRow then the name (PrintNameById of record +4) and CR LF (0x6C8-0x6EF); ConsoleMorePrompt every 16 rows, q/n stops (0x6F5-0x6FF). The \"Num\" column always prints 0000: the first %0x consumes a literal 0 pushed at 0x6DB (then %d = module number +6, %0x:%0x = segment +2 : offset +0)."
+        },
+        {
+          "offset": "0x73B",
+          "name": "ConsoleMorePrompt",
+          "kind": "entry",
+          "comment": "ConsoleMorePrompt: \"-- More? --\" pager prompt.\nIn: none | Out: CF set if the key was q or n (either case), else CF clear | Destroys: nothing (all registers saved, 0x73B-0x744)\nDetails: prints szMorePrompt (0x745), waits with INT 21h AH=6 DL=FFh polling (0x74C-0x752), prints 11 backspaces (szMoreErase, 0x755), lowercases the key and tests \"q\"/\"n\" (0x75D-0x76D). Far."
+        },
+        {
+          "offset": "0x79F",
+          "name": "Cmd_LNames",
+          "kind": "entry",
+          "comment": "Cmd_LNames: console command \"lnames\" (KernelCommandHandlers[5]) - list the global name pool.\nIn: DS = kernel data | Out: CF clear | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: for id 0..NameCount-1 (DS:0C0Bh), PrintNameById + PrintCrLf (0x7A7-0x7AD), ConsoleMorePrompt every 16 names, q/n stops (0x7B2-0x7BC)."
+        },
+        {
+          "offset": "0x7C3",
+          "name": "PrintF",
+          "kind": "entry",
+          "comment": "PrintF: kernel public - formatted print through PrintZ.\nIn: DS:SI -> format string; arguments on the stack above the far return address, consumed upward from SS:SP+4 (so push the last argument first) | Out: the arguments the format consumed are popped by PrintF (it returns with SP just past them, 0x800-0x80B); unconsumed words stay on the stack | Destroys: AX, BX, CX, DX, SI, DI, BP, ES, and DS (DS = SS on return, 0x7F2-0x7F4 - callers save DS around the call)\nDetails: formats into a 255-char buffer on the stack (`sub sp,100h`, CX = 0FFh, 0x7C3-0x7D7), then prints it with PrintZ (0x7FB), so output follows RedirectCharOutput. Escapes (PrintFEscape): \\n -> CR LF, \\t -> TAB, \\<other> -> that char. Codes after %: c = one BYTE from the stack (bp+1 at 0x847 - two %c consume one pushed word, low byte first, e.g. InitEms 0x1A19 and LOAD's \"%c%c%c%c\"); s = near string, offset word, segment DS (0x80D); fs = far string: segment word, then offset word (PrintFFarString); d = unsigned 16-bit decimal, leading zeros suppressed (0x8E1); x = 4 hex digits, leading zero digits printed as SPACES (0x8AF-0x8B4, a zero value prints four spaces); l prefix = 32-bit, consumes the HIGH word first then the low word, i.e. push low then high (0x85A) - ld decimal, l followed by anything else hex with 8 digits; 0 flag = zero-pad (hex) / print all 10 digits (decimal) (0x84A); 2 = width 2 for hex (only the digit 2 is recognised, 0x82D); any other char after % is printed literally (%% -> %). Output stops when the buffer is full."
+        },
+        {
+          "offset": "0x95F",
+          "name": "PrintFEmitDigit",
+          "kind": "entry",
+          "comment": "PrintFEmitDigit: one decimal digit for PrintF's %d/%ld (repeated subtraction).\nIn: DX:AX = value, BP:BX = power of ten, ES:DI -> output buffer, CL = buffer chars left, CH bit 7 = a digit was already emitted (or zero-pad) | Out: DX:AX = value mod power; digit stored unless it is a leading zero; CL decremented, ZF set when the buffer is full | Destroys: SI, flags\nDetails: counts subtractions in SI (0x961-0x96B); emits '0'+digit when nonzero or CH bit 7 is set (0x970-0x980). Near; called nine times from 0x8EA-0x948 for 10^9 down to 10."
+        },
+        {
+          "offset": "0x985",
+          "name": "PrintFFarString",
+          "kind": "entry",
+          "comment": "PrintFFarString: PrintF \"%f\" - take a segment word, then expect \"s\".\nIn: BP -> current argument, DS:SI -> format after \"f\", ES:DI -> buffer | Out: DX = segment argument; jumps on to PrintFString if the next char is \"s\", else back to the main loop (that char is dropped) | Destroys: AL, DX\nDetails: 0x985-0x990. Jump target inside PrintF, not called."
+        },
+        {
+          "offset": "0x993",
+          "name": "PrintFString",
+          "kind": "entry",
+          "comment": "PrintFString: PrintF \"%s\" - copy a NUL-terminated string DX:[argument] into the buffer.\nIn: DX = string segment (DS for %s, the %f argument for %fs), BP -> offset argument | Out: BP advanced by 2 | Destroys: AX, CX (buffer count)\nDetails: 0x993-0x9AF; a full buffer ends formatting (jump to the flush at 0x7EF). Jump target inside PrintF."
+        },
+        {
+          "offset": "0x9B2",
+          "name": "PrintFEscape",
+          "kind": "entry",
+          "comment": "PrintFEscape: PrintF backslash escapes.\nIn: DS:SI -> char after \"\\\" | Out: n -> CR LF, t -> TAB, anything else -> that char | Destroys: AL, CX (buffer count)\nDetails: 0x9B2-0x9E3. The format strings contain literal backslash-n pairs, not control characters. Jump target inside PrintF."
+        },
+        {
+          "offset": "0x9E6",
+          "name": "DOSError",
+          "kind": "entry",
+          "comment": "DOSError: kernel public - report a DOS error and terminate.\nIn: AX = DOS error code (from INT 21h with CF set; AH expected 0) | Out: never returns (jumps to KernelError) | Destroys: everything\nDetails: codes > 12h use szDosUnknownError (0x9E6-0x9EE); otherwise skips CX = code NUL-terminated strings from szDosErr00 with `repne scasb` (0x9F0-0xA03; the full CX is the count, so a nonzero AH would overrun the list). Pushes DS, DI, CS, AX and calls PrintF(szDosError \"DOS Error : %d : %fs\") with DS = CS: %d takes AX, %fs takes CS:DI, and the leftover DS word is popped back into DS (0xA06-0xA15). Then `jmp KernelError`. Reached by JMPF from every kernel DOS call site and from AUTORUN.RKO's ErrorHandler for error codes with bits 15 and 14 clear."
+        },
+        {
+          "offset": "0xBD8",
+          "name": "InitKernel",
+          "kind": "entry",
+          "comment": "InitKernel: allocate the kernel's tables, move the stack into the shared segment, register the 15 kernel publics.\nIn: DS = kernel data | Out: SS:SP moved (see below); PublicsCount = 15, ModuleCount = 1 | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: AllocMem (BX=2, DOS memory) for the name pool (1000h bytes -> NamePoolHandle, 0xBD8-0xBEC), the publics table (1000h -> PublicsTableHandle, 0xBF0-0xC05) and the pending-fixup pool (1800h -> PendingFixupsHandle, 0xC09-0xC1E; zero-filled 0xC22-0xC30); then a 64 KB block (DX:AX = 10000h, 0xC32-0xC46 -> KernelStackHandle) whose segment becomes SharedSegment and RelocTargetSegment (0xC4E-0xC57). SharedWriteOffset = 1000h (0xC5B), so module shared chunks start at 1000h and the bottom 4 KB holds the stack: it pops its own near return address, sets SS = that segment, SP = 0FF6h and pushes it back (0xC66-0xC6E). From here on SS = the shared data segment for all code (LOAD.RKO relies on this with SS: overrides). Then, for each of the 15 KernelPublicNames, InternNameGetId and an 8-byte publics record {offset, segment from KernelPublicAddresses, id, module 0} (0xC86-0xCC2), and ModuleCount++ (0xCC4), so the kernel is module 0 and module record 0 is never used. Allocation failure -> JMPF MemError. Near."
+        },
+        {
+          "offset": "0xCC9",
+          "name": "BindModule",
+          "kind": "entry",
+          "comment": "BindModule: kernel public - load and link one .RKO module.\nIn: DS = ES = kernel data segment; DX -> NUL-terminated file name in DS | Out: returns only on success (all errors go to DOSError/MemError/KernelError, which do not return) | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: copies up to 63 chars of the name to BindFileName (0xCC9-0xCD8), then BindModule_OpenFile, _AllocModuleRecord, _ReadHeaderAndAllocMem, _ReadNameTable, _RegisterExports, _ReadSharedChunk, _ReadPrivateCodeAndFixup, _CloseFile, _ResolveImportChains, ModuleCount++ (0xCDC-0xCF8). Because it addresses kernel variables through DS, a module could only call it with DS set to the kernel data segment; no shipped module imports it - Cmd_Bind (EDITOR.RKB's \"bind\" lines) and BindAutorunModule are the callers. Far."
+        },
+        {
+          "offset": "0xD12",
+          "name": "BindModule_AllocModuleRecord",
+          "kind": "entry",
+          "comment": "BindModule_AllocModuleRecord: select and clear the module record for the module being bound.\nIn: DS = kernel data; DX -> file name | Out: CurrentModuleRecord = ModuleRecords + 8*ModuleCount | Destroys: AX, CX, SI, DI, ES\nDetails: computes the record address (0xD12-0xD1E), stores InternNameGetId(file name) at record+6 (0xD23-0xD29) - and then zero-fills all 8 bytes of the same record starting at the same DI (0xD2C-0xD35), wiping that id again: the module-name id field is always 0 (original bug; nothing reads +6). Near."
+        },
+        {
+          "offset": "0xD38",
+          "name": "BindModule_OpenFile",
+          "kind": "entry",
+          "comment": "BindModule_OpenFile: open the .RKO read-only.\nIn: DS:DX -> file name | Out: BindFileHandle (DS:0AB0h) = handle | Destroys: AX\nDetails: INT 21h AX=3D00h (0xD38-0xD3B); CF -> JMPF DOSError with AX = the DOS error (0xD43). Near."
+        },
+        {
+          "offset": "0xD48",
+          "name": "BindModule_CloseFile",
+          "kind": "entry",
+          "comment": "BindModule_CloseFile: close BindFileHandle.\nIn: DS = kernel data | Out: none | Destroys: AX, BX\nDetails: INT 21h AH=3Eh (0xD48-0xD4E); CF -> JMPF DOSError (0xD53). Near."
+        },
+        {
+          "offset": "0xD58",
+          "name": "BindModule_ReadHeaderAndAllocMem",
+          "kind": "entry",
+          "comment": "BindModule_ReadHeaderAndAllocMem: read the 16-byte .RKO header and allocate the code block.\nIn: DS = kernel data, BindFileHandle open | Out: RkoHeaderBuffer filled; ModuleCodeHandle, ModuleCodeSegment set | Destroys: AX, BX, CX, DX, DI, ES\nDetails: INT 21h AH=3Fh 10h bytes to DS:1C1Dh (0xD58-0xD64; the byte count is not checked). AllocMem(DX:AX = codeSize word (DS:1C27h), BX = 2 = DOS memory) (0xD6D-0xD75) -> ModuleCodeHandle (0xD7C); GetMemPointer(handle, 0) -> ModuleCodeSegment = ES (0xD80-0xD8B; DOS blocks always give DI = 0). Memory errors -> JMPF MemError (0xD90). Near."
+        },
+        {
+          "offset": "0xD95",
+          "name": "BindModule_ReadNameTable",
+          "kind": "entry",
+          "comment": "BindModule_ReadNameTable: read the module's name table into ModuleNameTableBuffer.\nIn: DS = kernel data | Out: DS:0C0Eh = nameCount back-to-back NUL-terminated names | Destroys: AX, BX, CX, DX, DI\nDetails: per entry, read the 1-byte length into NameLengthByte (DS:0C0Dh, 0xD9F-0xDAB) and then that many bytes (name + NUL) at DI, advancing DI (0xDAF-0xDBB). No bound check against the 4 KB buffer. DOS error -> JMPF DOSError (0xDC3). Near."
+        },
+        {
+          "offset": "0xDC8",
+          "kind": "entry",
+          "name": "DeadJmp_MemError_DC8",
+          "comment": "Unreferenced `JMPF MemError` (no branch, call or pointer reaches it; it follows another unconditional far jump/RET). The MZ relocation at 0xDCB on its segment word confirms the instruction boundary - an unreachable duplicate error tail."
+        },
+        {
+          "offset": "0xDCD",
+          "name": "BindModule_RegisterExports",
+          "kind": "entry",
+          "comment": "BindModule_RegisterExports: append one publics-table record per export descriptor.\nIn: DS = kernel data; ModuleNameTableBuffer, ModuleCodeSegment, SharedWriteOffset (of this module, not yet advanced) | Out: PublicsCount, PublicsWriteOffset advanced | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: GetMemPointer(PublicsTableHandle, PublicsWriteOffset) (0xDCD-0xDD8). For exportCount (DS:1C1Fh) descriptors: read 4 bytes into ExportDescriptorBuffer (0xDE5-0xDF2); id = InternNameGetId(SeekNameSlot(nameIndex byte)) -> record +4 (0xDF8-0xE07); if the flags byte (1C11h) is nonzero the address is ModuleCodeSegment:offset, else SharedSegment:(offset + SharedWriteOffset) (0xE0B-0xE26); record +6 = ModuleCount (0xE29). After each record: PublicsWriteOffset += 8, PublicsCount++ and if PublicsCount >= 200h prints szTooManyPublics with 200h and jumps to KernelError (0xE41-0xE69) - so at most 1FFh publics fit, one fewer than the message and the 4 KB table allow. Near."
+        },
+        {
+          "offset": "0xE8B",
+          "name": "BindModule_ReadSharedChunk",
+          "kind": "entry",
+          "comment": "BindModule_ReadSharedChunk: read the module's shared chunk into the shared segment and relocate it.\nIn: DS = kernel data | Out: ModuleSharedBase = this module's chunk offset; SharedWriteOffset += sharedSize | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: ES:DI = SharedSegment:SharedWriteOffset, RelocTargetSegment = SharedSegment (0xE8B-0xE93). If sharedSize (1C21h) != 0: offset + size must not pass 64 KB (`add di,cx; jb` 0xE9E-0xEA1, else szNoDataSpace + KernelError); INT 21h AH=3Fh reads the chunk (0xEA3-0xEB0, result unchecked). Then ApplyNameRelocations with sharedNameRelocs (1C23h, always 0 in shipped files; note that path writes to RelocTargetSegment:[record offset] without adding the chunk base) and ApplySimpleRelocations with ES:DI = chunk start, BP = chunk offset, CX = sharedSimpleRelocs (1C25h) (0xEB3-0xEC8). Near."
+        },
+        {
+          "offset": "0xED3",
+          "kind": "entry",
+          "name": "DeadJmp_DOSError_ED3",
+          "comment": "Unreferenced `JMPF DOSError` (no branch, call or pointer reaches it; it follows another unconditional far jump/RET). The MZ relocation at 0xED6 on its segment word confirms the instruction boundary - an unreachable duplicate error tail."
+        },
+        {
+          "offset": "0xF05",
+          "name": "BindModule_ReadPrivateCodeAndFixup",
+          "kind": "entry",
+          "comment": "BindModule_ReadPrivateCodeAndFixup: read the code+data blob and apply its relocations.\nIn: DS = kernel data; ModuleCodeSegment, ModuleSharedBase set | Out: module code ready | Destroys: AX, BX, CX, DX, SI, DI, ES, BP\nDetails: if codeSize (1C27h) != 0: RelocTargetSegment = ModuleCodeSegment and INT 21h AH=3Fh reads codeSize bytes to ModuleCodeSegment:0 (0xF05-0xF1E, result unchecked). ApplyNameRelocations with codeNameRelocs (1C29h) (0xF1F-0xF23), then tail-jumps to ApplySimpleRelocations with ES:DI = code:0, BP = ModuleSharedBase, CX = codeSimpleRelocs (1C2Bh) (0xF26-0xF34). Near."
+        },
+        {
+          "offset": "0xF36",
+          "kind": "entry",
+          "name": "DeadJmp_DOSError_F36",
+          "comment": "Unreferenced `JMPF DOSError` (no branch, call or pointer reaches it; it follows another unconditional far jump/RET). The MZ relocation at 0xF39 on its segment word confirms the instruction boundary - an unreachable duplicate error tail."
+        },
+        {
+          "offset": "0xF3B",
+          "name": "ApplySimpleRelocations",
+          "kind": "entry",
+          "comment": "ApplySimpleRelocations: read and apply CX 3-byte simple relocation records.\nIn: ES:DI = chunk base (shared chunk or code blob), BP = module's shared-chunk offset (ModuleSharedBase), CX = record count, DS = kernel data | Out: none | Destroys: AX, BX, CX, DX\nDetails: per record INT 21h AH=3Fh 3 bytes into SimpleRelocBuffer (0xF3D-0xF4A, unchecked); mode = first byte, target = ES:DI + word (0xF4C-0xF72): bit 0 set -> word += BP (shared offset fixup); else bit 1 clear -> word = SharedSegment; bit 1 set -> word = ES (the chunk's own segment: the module's code segment in the code pass, the shared segment in the shared pass). Near."
+        },
+        {
+          "offset": "0xF79",
+          "kind": "entry",
+          "name": "DeadJmp_DOSError_F79",
+          "comment": "Unreferenced `JMPF DOSError` (no branch, call or pointer reaches it; it follows another unconditional far jump/RET). The MZ relocation at 0xF7C on its segment word confirms the instruction boundary - an unreachable duplicate error tail."
+        },
+        {
+          "offset": "0xF7E",
+          "name": "ApplyNameRelocations",
+          "kind": "entry",
+          "comment": "ApplyNameRelocations: read and apply CX 4-byte name-based relocation records (import resolution).\nIn: CX = record count, DS = kernel data, RelocTargetSegment = segment being patched | Out: UnresolvedImportCount = number deferred | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: per record (into NameRelocBuffer, 0xF86-0xF93): name = SeekNameSlot(type & 1FFFh) (`and ah,1Fh` 0xF98 - a 13-bit index); CheckNameAlreadyRegistered then ResolvePublicAddress (0xFA0-0xFBC); if either fails -> UnresolvedImportCount++ and AddPendingFixup (0xFA5-0xFA9). Resolved, by type bits: 4000h -> word at RelocTargetSegment:target = the public's segment (0x1005-0x1012); 8000h -> word += public's offset, minus (target+2) when bit 2000h is clear (self-relative) (0xFE8-0x1000); neither -> the 1-byte add path (0xFCB-0xFE3), which by mistake adds to the byte at the public's own address (ES:BX loaded from the publics record) instead of the target - latent, no shipped record uses it. The final `cmp ...,0; je` (0xFAF) branches to the RET either way; szUnresolvedCount right after it is never printed. Near."
+        },
+        {
+          "offset": "0x1032",
+          "name": "BindModule_ResolveImportChains",
+          "kind": "entry",
+          "comment": "BindModule_ResolveImportChains: retry the pending fixups of every earlier module.\nIn: DS = kernel data | Out: none | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: ES = pending-fixup pool (GetMemPointer(PendingFixupsHandle, 0), 0x103A-0x1042). For module records 0..ModuleCount-1 (ModuleCount is incremented only after this call, so the module just bound is skipped), follows the chain from record+2 through each slot's +0 next pointer, calling ResolvePendingFixup on each (0x104A-0x105D). A 0 pointer ends a chain; slots start at pool offset 1 (AddPendingFixup), so 0 is a safe null. Near."
+        },
+        {
+          "offset": "0x1067",
+          "name": "ResolvePendingFixup",
+          "kind": "entry",
+          "comment": "ResolvePendingFixup: patch one pending fixup if its public now exists.\nIn: ES:DI -> 12-byte pending-fixup slot, DS = kernel data | Out: ES:DI preserved; slot state +0Ah = 80h when patched | Destroys: AX, BX, CX, DX, SI\nDetails: only slots with state FFh (0x1067). ResolvePublicAddress(id at +8) (0x106F-0x107A). Patch at +4:+2 using the saved relocation type byte +0Bh: 4000h -> store the public's segment (0x10C7-0x10D1); 8000h -> word = original word (+6) + public offset, self-relative unless 2000h (0x10A9-0x10C2); neither -> byte = low byte of (original + offset) (0x108B-0x10A4). Unlike ApplyNameRelocations, the byte path here writes to the correct target. Near."
+        },
+        {
+          "offset": "0x10E0",
+          "name": "PointFixupAtUnresolvedTrap",
+          "kind": "entry",
+          "comment": "PointFixupAtUnresolvedTrap: aim an unresolved import site at UnresolvedExternalTrap.\nIn: ES:DI -> pending-fixup slot | Out: none | Destroys: nothing (all registers and flags saved, 0x10E0-0x10E9 / 0x1145-0x114E)\nDetails: reads the trap far pointer UnresolvedExternalTrapPtr (CS:1150h, 0x10F0-0x10F4) and writes it into the target +4:+2 by the type byte +0Bh: 8000h -> offset 1158h (minus target+2 if self-relative); 4000h -> the kernel code segment; neither -> low byte. Overwrites rather than adds - the original word is kept at slot +6 for ResolvePendingFixup. Near; called by AddPendingFixup (0x1279)."
+        },
+        {
+          "offset": "0x1158",
+          "name": "UnresolvedExternalTrap",
+          "kind": "entry",
+          "comment": "UnresolvedExternalTrap: landing point for calls through an unresolved import.\nIn: none | Out: never returns (hangs) | Destroys: AX, DX, SI, DI, DS\nDetails: target of UnresolvedExternalTrapPtr (0x1150). Uses the Soft-ICE back door (INT 3 with SI='FG', DI='JM'): AX=0910h displays szUnresolvedExternalCall (DS:DX = CS:1183h, 0x1158-0x1168), AX=0913h with UnresolvedTrapBreakpointBlock (0x116D-0x1179); then `jmp $` at 0x1181 forever. Without a debugger the INT 3 calls do nothing visible and the machine just hangs."
+        },
+        {
+          "offset": "0x11F0",
+          "name": "AddPendingFixup",
+          "kind": "entry",
+          "comment": "AddPendingFixup: record an import that cannot be resolved yet.\nIn: DS = kernel data; NameRelocBuffer = the current record; RelocTargetSegment; CurrentModuleRecord | Out: new slot chained onto the current module's list and the target pointed at the trap | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: ES:DI = GetMemPointer(PendingFixupsHandle, offset 1) (0x11F0-0x11F9 - the +1 bias keeps pool offset 0 free as the chain null); first slot with state +0Ah == 0 among 200h (0x11FE-0x120C), none -> FatalErrorExit(szNoUnresolvedSlots). Chain append (0x1216-0x1233): empty list -> head = tail = slot and count = 0; else old tail +0 = slot, tail = slot. Slot: +0Bh = type high byte, +8 = InternNameGetId(name index & 1FFFh), +2 = target offset, +4 = RelocTargetSegment, +0Ah = FFh, +0 = 0, +6 = original word at the target (0x1236-0x1275); PointFixupAtUnresolvedTrap (0x1279); record +0 count++ (0x127C). Near."
+        },
+        {
+          "offset": "0x12A8",
+          "name": "CheckNameAlreadyRegistered",
+          "kind": "entry",
+          "comment": "CheckNameAlreadyRegistered: look a name up in the global name pool.\nIn: DS:SI -> NUL-terminated name (any case; DS need not be the kernel's) | Out: CF clear: AX = name id, ES:DI -> just past the pool entry; CF set: not present, ES:DI -> end of the pool (append point) | Destroys: AX, CX, DX, DI, ES (BX, SI, DS preserved)\nDetails: ES:DI = GetMemPointer(NamePoolHandle, 0) with DS briefly set to the kernel (0x12A8-0x12BD); CX = NameCount (0x12C4); CompareNameCaseInsensitive per entry (0x12CB-0x12D2); id = NameCount - CX remaining (0x12D6-0x12E0). The pool holds every name ever seen (publics, imports, module file names), not only publics. Near."
+        },
+        {
+          "offset": "0x12E4",
+          "name": "CompareNameCaseInsensitive",
+          "kind": "entry",
+          "comment": "CompareNameCaseInsensitive: compare DS:SI (folded to lower case) with a lower-case string at ES:DI.\nIn: DS:SI -> name, ES:DI -> NUL-terminated candidate | Out: ZF set = equal; DI always -> the byte after the candidate's NUL; SI preserved | Destroys: AL, CX (on mismatch), flags\nDetails: folds A-Z to a-z (`sub al,0E0h` = +20h, 0x12E6-0x12EE) on the DS:SI side only, then `scasb`; a mismatch skips the rest of the candidate with `repne scasb` (CX = 100h) and returns AL = FFh, ZF clear (0x12F7-0x1302). Near."
+        },
+        {
+          "offset": "0x1308",
+          "name": "InternNameGetId",
+          "kind": "entry",
+          "comment": "InternNameGetId: return the id of a name, adding it to the global pool if new.\nIn: DS:SI -> NUL-terminated name | Out: AX = id (0-based index in the pool) | Destroys: CX, DX, DI, ES, SI (advanced past the name when appended)\nDetails: CheckNameAlreadyRegistered; on a miss, if the append point is below 1000h (0x130D) copies the name lower-cased (0x1313-0x1321) and returns NameCount++ (0x1323-0x1330). The pool limit is only checked before copying, so a long name can still run past 4 KB. Pool full -> PrintF(szNameLibraryFull) + KernelError (0x1332-0x1340). Near."
+        },
+        {
+          "offset": "0x136F",
+          "name": "SeekGlobalNameById",
+          "kind": "entry",
+          "comment": "SeekGlobalNameById: ES:DI -> the name with a given id in the global name pool.\nIn: AX = id, DS = kernel data | Out: ES:DI -> name | Destroys: AX, BX, CX, DX\nDetails: GetMemPointer(NamePoolHandle, 0) (0x136F-0x1378), CX = id, then falls into SeekNameSlot_Walk. Near."
+        },
+        {
+          "offset": "0x137E",
+          "name": "SeekNameSlot_Walk",
+          "kind": "entry",
+          "comment": "SeekNameSlot_Walk: skip CX NUL-terminated strings.\nIn: ES:DI -> packed strings, CX = count | Out: ES:DI -> string #CX | Destroys: AX, CX, DX\nDetails: `repne scasb` per string with CX = FFFFh (0x1380-0x138A). Shared tail of SeekGlobalNameById and SeekNameSlot. Near."
+        },
+        {
+          "offset": "0x138D",
+          "name": "PrintNameById",
+          "kind": "entry",
+          "comment": "PrintNameById: print a pool name.\nIn: AX = id, DS = kernel data | Out: none | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: SeekGlobalNameById, then PrintZ with DS:SI = ES:DI (0x138D-0x139C). Near; used by Cmd_LPublics/Cmd_LNames."
+        },
+        {
+          "offset": "0x139E",
+          "name": "SeekNameSlot",
+          "kind": "entry",
+          "comment": "SeekNameSlot: ES:DI -> name #AX of the module being bound.\nIn: AX = name-table index, DS = kernel data | Out: ES:DI -> name in ModuleNameTableBuffer (ES = DS) | Destroys: AX, CX, DX\nDetails: DI = 0C0Eh, ES = DS, then SeekNameSlot_Walk (0x139E-0x13A7). Near."
+        },
+        {
+          "offset": "0x13A9",
+          "name": "ResolvePublicAddress",
+          "kind": "entry",
+          "comment": "ResolvePublicAddress: find the publics record of a name id.\nIn: AX = name id, DS = kernel data | Out: CF clear: ES:DI -> 8-byte record (+0 offset, +2 segment, +4 id, +6 module number); CF set: no public with that id | Destroys: BX, CX, DX, DI, ES\nDetails: GetMemPointer(PublicsTableHandle, 0) (MemError on failure), linear scan of PublicsCount records comparing +4 (0x13BF-0x13CE). Near."
+        },
+        {
+          "offset": "0x13D4",
+          "name": "CallPublic",
+          "kind": "entry",
+          "comment": "CallPublic: kernel public - call a public routine by name.\nIn: DS:SI -> NUL-terminated public name (case-insensitive) | Out: CF set if the name is unknown or not a public; otherwise CF clear. Either way the callee's register results are discarded: the registers are saved only after the lookup (0x13E5), so on return AX = BX = name id, CX = leftover scan count, DX = 0, ES:DI -> the publics record (on failure AX/BX/CX/DX/DI/ES hold lookup leftovers) | Destroys: AX, BX, CX, DX, DI, ES (SI, DS, BP preserved)\nDetails: CheckNameAlreadyRegistered, ResolvePublicAddress with DS = kernel (0x13D4-0x13E3); saves AX-BP, DS, ES and flags (0x13E5-0x13EE), `call dword ptr es:[di]` (0x13EF), restores them, clc. The callee is entered with AX = name id, ES:DI -> the publics record, DS:SI = the caller's name and BX/CX/DX clobbered, so no register arguments get through. The kernel calls \"autorun\"/\"autoclose\" this way; no module imports it."
+        },
+        {
+          "offset": "0x13FE",
+          "name": "CheckPublic",
+          "kind": "entry",
+          "comment": "CheckPublic: kernel public - look up a public by name without calling it.\nIn: DS:SI -> NUL-terminated public name (case-insensitive) | Out: CF clear: ES:DI -> publics record whose first dword is the far address (`call dword ptr es:[di]` invokes it), AX = name id; CF set: not found | Destroys: AX, BX, CX, DX, DI, ES\nDetails: same lookup as CallPublic without the call (0x13FE-0x140F). GAL.RKO's \"call routine by name\" opcode uses it (GAL 0x7BF, then `call dword ptr es:[di]` at GAL 0x7CF)."
+        },
+        {
+          "offset": "0x1412",
+          "kind": "entry",
+          "name": "DeadFatalPrintExit",
+          "comment": "Unreferenced `CALLF PrintZ; mov ax,4C01h; int 21h` (print DS:SI, exit code 1) after CheckPublic's RETF; MZ relocation at 0x1415 on the CALLF segment word confirms the boundary. Nothing branches here."
+        },
+        {
+          "offset": "0x141C",
+          "name": "InitMemory",
+          "kind": "entry",
+          "comment": "InitMemory: initialise the memory manager (EMS detection, DOS measure, EMS pool).\nIn: none | Out: memory state initialised, total printed | Destroys: AX, BX, CX, DX, SI, DI, ES, BP (DS preserved)\nDetails: DS = kernel; zeroes TotalBytesFree, MemUnused21BD, MemFlags, sets MemBlockTableEnd = 21B8h and zero-fills MemBlockTable (480h bytes) (0x141C-0x1443); InitEms (far), InitDosMemory (near), AllocEmsPool (far) (0x1445-0x144D); prints szBytesFree with TotalBytesFree (0x1450-0x145B). Near."
+        },
+        {
+          "offset": "0x1473",
+          "name": "ShutdownMemory",
+          "kind": "entry",
+          "comment": "ShutdownMemory: release EMS and (meant to) free DOS blocks before exit.\nIn: none | Out: none | Destroys: AX, CX, DX, SI, ES (DS preserved)\nDetails: if MemFlags bit 3, INT 67h AH=45h on EmsHandle (errors -> EmsError) (0x1479-0x148C). If MemFlags bit 1, walks all 80h MemBlockTable entries and issues INT 21h AH=49h with ES = entry word +3 - but the test is inverted (`test al,2; jne skip` 0x149E-0x14A0): it skips the DOS blocks and \"frees\" free and EMS entries instead (errors ignored). DOS reclaims the real blocks at process exit anyway. Near."
+        },
+        {
+          "offset": "0x14B0",
+          "name": "AllocMem",
+          "kind": "entry",
+          "comment": "AllocMem: kernel public - allocate a memory block and return its handle.\nIn: DX:AX = size in bytes (rounded up to 16); BX = memory type: 1 = EMS if enough is free, else DOS; 2 = DOS (conventional); 8 = EMS | Out: CF clear: BX = handle (BL = MemBlockTable index 0-127, BH = 2 for a DOS block or 8 for EMS), AX = low word of the rounded size; CF set: AX = 8001h not enough memory of the type, 8002h unknown type, 8003h no free handle | Destroys: AX, BX, ES (DOS path: ES = the new segment); CX, DX, SI, BP, DS preserved\nDetails: type bits are tested in the order 1, 8, 2 (0x14C8-0x14D8). EMS (0x14E4-0x1526): subtract from EmsBytesFree, take a table slot (FindFreeMemBlockSlot), address = EmsAllocCursor (a linear offset in the single EMS pool), cursor += size; type byte 8. DOS (0x153C-0x157A): INT 21h AH=48h with size/16 paragraphs, address = segment:0, type byte 2 (if no slot is free the DOS block leaks). Callers never get a pointer - use GetMemPointer. Used by L2/GAL/LOAD (mostly BX=2; LOAD caches files with BX=8; L2 0x445F uses BX=1)."
+        },
+        {
+          "offset": "0x1583",
+          "name": "FindFreeMemBlockSlot",
+          "kind": "entry",
+          "comment": "FindFreeMemBlockSlot: first unused MemBlockTable entry.\nIn: DS = kernel data | Out: CF clear: SI -> entry, BX = its index, AX preserved; CF set: AX = 8003h (no handle) | Destroys: BX, CX, SI\nDetails: scans 80h 9-byte entries for type byte 0 (0x1584-0x1596). Near."
+        },
+        {
+          "offset": "0x15A0",
+          "name": "GetMemPointer",
+          "kind": "entry",
+          "comment": "GetMemPointer: kernel public - far pointer to a byte inside an allocated block (maps EMS pages).\nIn: BX = handle (from AllocMem), DX:AX = byte offset in the block | Out: CF clear: ES:DI -> that byte; for EMS blocks AX = low word of the bytes left in the block from that offset; CF set: AX = 8004h (offset past the end of an EMS block, or a handle whose BH is neither 2 nor 8) | Destroys: AX, DI, ES (BX, CX, DX, SI, BP, DS preserved)\nDetails: entry = MemBlockTable + 9*BL (0x15A9-0x15B3). DOS (0x15D2-0x15EF): ES = block segment + offset/16, DI = offset & 0Fh (normalised; no bound check). EMS (0x15F1-0x164F): linear = block address + offset; logical page = linear/4000h, DI = linear mod 4000h; maps ceil((bytes left + DI)/4000h) pages, at most 4, into physical pages 0-3 (INT 67h AH=44h, errors -> EmsError), ES = EmsPageFrameSegment. AX is NOT limited to the mapped window. Edge case (original bug): an offset equal to the block size at a 16 KB-aligned linear address gives a page count of 0, and `mov cx,ax ... loop` (0x1625-0x1646) then runs 65536 times, mapping physical page 4+ -> EmsError. All EMS blocks share the one 64 KB page frame, so a new call invalidates earlier EMS pointers, and FreeMem compaction can move EMS blocks - callers re-fetch pointers rather than keeping them."
+        },
+        {
+          "offset": "0x1659",
+          "name": "FreeMem",
+          "kind": "entry",
+          "comment": "FreeMem: kernel public - free a block (EMS blocks are compacted).\nIn: BX = handle | Out: CF set if BH is neither 2 nor 8 (AX is still restored, so callers that pass AX on to ErrorHandler pass their own value) | Destroys: nothing (all registers saved, 0x1659-0x1664)\nDetails: DOS (0x1691-0x169B): INT 21h AH=49h (result ignored), entry type = 0. EMS: entry type = 0; if the block is the last one (address + size == EmsAllocCursor, 0x169D-0x16B6) only EmsBytesFree += size - EmsAllocCursor is NOT moved back, so that space is leaked and the free count overstates what the cursor can still reach (original bug). Otherwise (0x16C8-0x17D4) every byte above the block is copied down by size, 16 bytes at a time, mapping destination pages into physical page 0 and source pages into physical page 1 (DS = frame+400h); then EmsBytesFree += size, every EMS entry at or above the freed address is moved down by size (0x179E-0x17CA) and EmsAllocCursor -= size. Handles stay valid; EMS addresses change."
+        },
+        {
+          "offset": "0x17D7",
+          "name": "GetFreeMem",
+          "kind": "entry",
+          "comment": "GetFreeMem: kernel public - free memory report.\nIn: none | Out: DX:AX = largest free DOS block in bytes; CX:BX = EMS bytes free in the pool (EmsBytesFree); SI = bytes free in the shared data area (10000h - SharedWriteOffset) | Destroys: AX, BX, CX, DX, SI (DS preserved)\nDetails: INT 21h AH=48h BX=FFFFh to get the largest block in paragraphs, times 16 (0x17DD-0x17F6); 0x17F8-0x1804. AUTORUN.RKO snapshots it at boot and its ErrorHandler prints the difference."
+        },
+        {
+          "offset": "0x1808",
+          "name": "InitDosMemory",
+          "kind": "entry",
+          "comment": "InitDosMemory: measure conventional memory.\nIn: DS = kernel data | Out: DosLargestBlockParas set, TotalBytesFree += bytes, MemFlags bit 1 set | Destroys: AX, BX, DX, SI (+ PrintFFromCS's set)\nDetails: INT 21h AH=48h BX=FFFFh (0x1808-0x180F), bytes = paragraphs*16, printed with szDosBytesFree (0x1813-0x1827). Allocates nothing - AllocMem asks DOS on demand. Near."
+        },
+        {
+          "offset": "0x1852",
+          "name": "MemError",
+          "kind": "entry",
+          "comment": "MemError: kernel public - report a memory-manager error and terminate.\nIn: AL = error code (AH ignored; the AllocMem/GetMemPointer codes 8001h-8004h give 1-4) | Out: never returns (JMPF KernelError) | Destroys: everything\nDetails: codes > 4 -> szMemUnknownError, else skip AL strings from szMemErr0 (0x1857-0x1870); PrintFFromCS(szMemError \"MEM Error : %d : %fs\") with AX and CS:SI (0x1872-0x1878). Imported as \"MEMError\" by AUTORUN/GAL/VGA (name lookup is case-insensitive); AUTORUN's ErrorHandler jumps here for codes with bit 15 set."
+        },
+        {
+          "offset": "0x193D",
+          "name": "PrintZ",
+          "kind": "entry",
+          "comment": "PrintZ: kernel public - print a NUL-terminated string.\nIn: DS:SI -> string | Out: SI -> byte after the NUL, AL = 0 | Destroys: AX, DL, SI (plus nothing else: PutChar saves registers around a redirect callback)\nDetails: PutChar per byte (0x193D-0x1947). All kernel output, including PrintF's buffer, goes through here."
+        },
+        {
+          "offset": "0x194A",
+          "name": "PutChar",
+          "kind": "entry",
+          "comment": "PutChar: write one character to DOS or to the RedirectCharOutput callback.\nIn: AL = character | Out: none | Destroys: AH, DL (DOS path); nothing (callback path - all registers and flags saved, 0x196B-0x1984)\nDetails: while CharOutputRedirectOff (cs:19CEh) is FFh, INT 21h AH=2; a backspace is printed as BS, space, BS (0x1952-0x1962). Otherwise `call dword ptr cs:[19CFh]` with AL = character (0x1975). Far."
+        },
+        {
+          "offset": "0x1985",
+          "name": "ConsoleGetKey",
+          "kind": "entry",
+          "comment": "ConsoleGetKey: read one key, from DOS or the RedirectCharInput callback.\nIn: none | Out: AL = key (extended keys arrive as 00h then the scan code) | Destroys: AX, DL (DOS path); AX (callback path, BX-BP, DS, ES and flags saved)\nDetails: while CharInputRedirectOff (cs:19D3h) is FFh, polls INT 21h AH=6 DL=FFh until ZF clear (0x198D-0x1993); otherwise `call dword ptr cs:[19D4h]` (0x199F). Far; only caller is ConsoleReadLine (CALLF 1985h at 0x16A, segment word MZ-relocated), i.e. dead console code - traversal does not follow that relocated far call, so this entry is declared."
+        },
+        {
+          "offset": "0x19AE",
+          "name": "RedirectCharOutput",
+          "kind": "entry",
+          "comment": "RedirectCharOutput: kernel public - send all kernel character output to a far callback.\nIn: DX:AX = far address of a routine called with AL = character (called far; PutChar preserves every register around it) | Out: none | Destroys: nothing\nDetails: clears CharOutputRedirectOff and stores DX:AX in CharOutputCallback (0x19AE-0x19B8). There is no way back to DOS output. AUTORUN.RKO's ErrorHandler redirects to its own ErrorCharOutput before printing."
+        },
+        {
+          "offset": "0x19BE",
+          "name": "RedirectCharInput",
+          "kind": "entry",
+          "comment": "RedirectCharInput: kernel public - take console keys from a far callback.\nIn: DX:AX = far address of a routine that returns a key in AL | Out: none | Destroys: nothing\nDetails: clears CharInputRedirectOff and stores DX:AX in CharInputCallback (0x19BE-0x19C8). Only ConsoleGetKey (dead console code) consults it, and no module imports it, so it has no effect in the retail game."
+        },
+        {
+          "offset": "0x19D8",
+          "name": "InitEms",
+          "kind": "entry",
+          "comment": "InitEms: detect an EMS driver.\nIn: DS = kernel data | Out: EmsPresent = FFh/0 | Destroys: AX, BX, CX, SI, DI, ES (+ PrintFFromCS's set)\nDetails: INT 21h AX=3567h gets the INT 67h vector; compares 8 bytes at its segment:000Ah with szEmmDeviceName \"EMMXXXX0\" (0x19D8-0x19EE). Found: EmsPresent = FFh, INT 67h AH=40h status and AH=46h version (errors -> EmsError), prints szEmmFound with the BCD version split into two ASCII digits packed in one pushed word for \"%c.%c\" (0x1A0B-0x1A1D). Not found: EmsPresent = 0, prints szNoEmm (0x1A23-0x1A2B). Far."
+        },
+        {
+          "offset": "0x1A83",
+          "name": "AllocEmsPool",
+          "kind": "entry",
+          "comment": "AllocEmsPool: claim all free EMS pages as the kernel's EMS pool.\nIn: DS = kernel data | Out: EmsPageFrameSegment, EmsBytesTotal/EmsBytesFree, EmsHandle, MemFlags bit 3 | Destroys: AX, BX, DX, SI (+ PrintFFromCS's set)\nDetails: does nothing but zero the totals when EmsPresent = 0 or no page is free (0x1A83, 0x1AA4, 0x1AEB-0x1AF6). INT 67h AH=41h page frame (0x1A8A-0x1A95), AH=42h unallocated pages (0x1A99), bytes = pages*4000h into EmsBytesTotal/EmsBytesFree and TotalBytesFree (0x1AA8-0x1AC2), prints szEmsBytesFree, then AH=43h allocates every free page in one handle (0x1AD5-0x1AE6). EMS errors -> EmsError. Far."
+        },
+        {
+          "offset": "0x1B2F",
+          "name": "EmsError",
+          "kind": "entry",
+          "comment": "EmsError: report an EMS driver error and terminate.\nIn: AH = EMS status (from INT 67h) | Out: never returns (JMPF KernelError) | Destroys: everything\nDetails: AL = status (0x1B2F-0x1B31); 80h-8Fh select an EmsErrorMessageTable entry, others szEmmUnknownError - but the index is taken from BL (`and bl,0Fh; shl bx,1` 0x1B3E-0x1B41), not AL, so the message shown depends on whatever BL holds (original bug). PrintF(szEmmError \"EMM Error : %d : %fs\") with DS = CS, the leftover DS word restored afterwards (0x1B4A-0x1B5A). Reached by near jumps from every INT 67h call site."
+        },
+        {
+          "offset": "0x1B60",
+          "kind": "entry",
+          "name": "DeadShutdownExit",
+          "comment": "DeadShutdownExit: unreachable `call ShutdownMemory; mov ax,4C01h; int 21h`.\nIn: - | Out: never returns | Destroys: -\nDetails: follows EmsError's final JMPF KernelError (0x1B5B); no branch, call or pointer reaches it (cf. the reachable exit sequence at 0x2D-0x33). The INT 21h at 0x1B66 is declared in endsFlow so traversal does not run into EmsErrorMessageTable at 0x1B68."
+        }
+      ],
+      "data": [
+        {
+          "offset": "0x95",
+          "type": "string",
+          "name": "szBanner",
+          "comment": "Printed by PrintBanner (0x8C: `mov si,95h; CALLF PrintFFromCS`). The \\n are literal backslash-n pairs that PrintF expands (PrintFEscape, 0x9B2).",
+          "length": 51
+        },
+        {
+          "offset": "0xF1",
+          "type": "records",
+          "name": "PrintFFromCS_SavedFrame",
+          "comment": "PrintFFromCS (0xC8) pops its far return address into cs:[0F1h] (IP) / cs:[0F3h] (CS) and saves DS in cs:[0F5h] (0xC9-0xD2), calls PrintF with DS=CS, then restores DS and pushes the return address back (0xE0-0xEF) - so the caller's printf arguments sit directly on the stack.",
+          "count": 1,
+          "fields": [
+            {
+              "name": "returnIP",
+              "type": "word"
+            },
+            {
+              "name": "returnCS",
+              "type": "word"
+            },
+            {
+              "name": "savedDS",
+              "type": "word"
+            }
+          ]
+        },
+        {
+          "offset": "0x15e",
+          "type": "string",
+          "name": "szConsolePrompt",
+          "comment": "Console prompt \"#\", printed by ConsolePromptAndRead (0x148: `mov si,15Eh; call PrintZFromCS`).",
+          "length": 2
+        },
+        {
+          "offset": "0x160",
+          "type": "string",
+          "name": "szCrLf",
+          "comment": "CR LF, printed after each console line (0x156: `mov si,160h`); also called as a routine tail from Cmd_LPublics/Cmd_LNames (`call 156h`).",
+          "length": 3
+        },
+        {
+          "offset": "0x32a",
+          "type": "string",
+          "name": "szUnknownCommand",
+          "comment": "Printed by PrintUnknownCommand (0x316: `mov si,32Ah`), reached when neither a console command nor <name>.rkb script matches (RunScript 0x470).",
+          "length": 25
+        },
+        {
+          "offset": "0x343",
+          "type": "string",
+          "name": "szUsagePrefix",
+          "comment": "\"usage :-\" printed by PrintUsage (0x31F-0x320: `push si; mov si,343h`) before the command-specific usage string passed in SI.",
+          "length": 11
+        },
+        {
+          "offset": "0x3AB",
+          "type": "records",
+          "name": "KernelCommandTable",
+          "comment": "Console command table record walked by DispatchConsoleCommand (0x34E): +0 far pointer to the next table (chained by AddCmndTable 0x412-0x438; `les di,es:[di]` recursion at 0x359), +4 4 bytes never read by the kernel, +8 far pointer to the name list (`les di,es:[di+8]` 0x36A) = 0000:03BB, +0Ch far pointer to the handler table (`les di,es:[di+0Ch]` 0x382) = 0000:03EE. Segment words at 0x3B5/0x3B9 are MZ relocations. AddCmndTable starts its walk at `mov si,3ABh` (0x420). A module table passed to AddCmndTable has the same 16-byte layout.",
+          "count": 1,
+          "struct": "KernelCommand"
+        },
+        {
+          "offset": "0x3bb",
+          "type": "string",
+          "name": "KernelCommandNames",
+          "comment": "Name list compared case-insensitively (CompareNameCaseInsensitive 0x12E4) by DispatchConsoleCommand; the index of the match selects the handler. 9 names: quit q bind call lpublics lnames alias avail exit.",
+          "length": 50
+        },
+        {
+          "offset": "0x3ed",
+          "type": "bytes",
+          "name": "KernelCommandNamesEnd",
+          "comment": "Byte 0Ah after the last name. DispatchConsoleCommand stops its search on a name starting with 80h (`cmp al,80h` 0x373), not 0Ah, so a miss scans past this byte into the handler table and following code until some NUL-delimited run starts with 80h - apparently a latent bug (or an end marker meant for a different terminator test). Not otherwise referenced.",
+          "length": 1
+        },
+        {
+          "offset": "0x3EE",
+          "type": "farpointers",
+          "name": "KernelCommandHandlers",
+          "comment": "9 far pointers (offset, segment), called as `call dword ptr es:[bx+di]` with bx = 4*index (0x386-0x398) in KernelCommandNames order: quit, q -> Cmd_Quit; bind Cmd_Bind; call Cmd_Call; lpublics Cmd_LPublics; lnames Cmd_LNames; alias Cmd_Alias; avail Cmd_Avail; exit Cmd_Exit. Every segment word (0x3F0..0x410) is an MZ relocation. Handlers are entered with AX = argc, DS = kernel data, SI -> ConsoleArgv; CF set on return stops the current script.",
+          "count": 9,
+          "entryKind": "entry"
+        },
+        {
+          "offset": "0x534",
+          "type": "string",
+          "name": "szUsageBind",
+          "comment": "Cmd_Bind usage (`mov si,534h; jmp PrintUsage` 0x52E) when argc != 2.",
+          "length": 18
+        },
+        {
+          "offset": "0x56f",
+          "type": "string",
+          "name": "szPublicNotFound",
+          "comment": "Cmd_Call (`mov si,56Fh; jmp 319h` 0x563) when ResolvePublicAddress fails.",
+          "length": 19
+        },
+        {
+          "offset": "0x582",
+          "type": "string",
+          "name": "szUsageCall",
+          "comment": "Cmd_Call usage (0x569) when argc != 2.",
+          "length": 16
+        },
+        {
+          "offset": "0x5ae",
+          "type": "string",
+          "name": "szAvailReport",
+          "comment": "PrintF format for Cmd_Avail (0x5A0, DS=CS): GetFreeMem main/EMS dwords and the data-space word.",
+          "length": 95
+        },
+        {
+          "offset": "0x678",
+          "type": "string",
+          "name": "szUsageAlias",
+          "comment": "Cmd_Alias usage (0x672) when argc != 3.",
+          "length": 30
+        },
+        {
+          "offset": "0x708",
+          "type": "string",
+          "name": "szLPublicsRow",
+          "comment": "Per-public row format in Cmd_LPublics (0x6DE): index, module number (record +6), far address (record +0/+2).",
+          "length": 20
+        },
+        {
+          "offset": "0x71c",
+          "type": "string",
+          "name": "szLPublicsHeader",
+          "comment": "Header row in Cmd_LPublics (0x6BE).",
+          "length": 31
+        },
+        {
+          "offset": "0x787",
+          "type": "string",
+          "name": "szMorePrompt",
+          "comment": "\"-- More? --\" printed by ConsoleMorePrompt (0x745) every 16 rows of lpublics/lnames; waits for a key via INT 21h AH=6 (0x74C-0x752); q or n aborts (CF).",
+          "length": 12
+        },
+        {
+          "offset": "0x793",
+          "type": "string",
+          "name": "szMoreErase",
+          "comment": "11 backspaces printed after the key (0x755) to erase szMorePrompt.",
+          "length": 12
+        },
+        {
+          "offset": "0xa19",
+          "type": "string",
+          "name": "szDosError",
+          "comment": "PrintF format used by DOSError (0xA0A, DS=CS): error number and a far string (%fs).",
+          "length": 23
+        },
+        {
+          "offset": "0xa30",
+          "type": "string",
+          "name": "szDosUnknownError",
+          "comment": "DOSError message for codes > 12h (`mov di,0A30h` 0x9E6, `cmp cl,12h; ja` 0x9EB).",
+          "length": 21
+        },
+        {
+          "offset": "0xa45",
+          "type": "string",
+          "name": "szDosErr00",
+          "comment": "DOSError message list: 19 NUL-terminated strings for DOS error codes 0-12h. DOSError (0x9F0-0xA03) starts at `mov di,0A45h` and skips CX = error code strings with `repne scasb`; the bound is `cmp cl,12h; ja` at 0x9EB. Entry 0 is empty.",
+          "length": 1
+        },
+        {
+          "offset": "0xa46",
+          "type": "string",
+          "name": "szDosErr01",
+          "comment": "DOS error 1.",
+          "length": 24
+        },
+        {
+          "offset": "0xa5e",
+          "type": "string",
+          "name": "szDosErr02",
+          "comment": "DOS error 2.",
+          "length": 15
+        },
+        {
+          "offset": "0xa6d",
+          "type": "string",
+          "name": "szDosErr03",
+          "comment": "DOS error 3.",
+          "length": 38
+        },
+        {
+          "offset": "0xa93",
+          "type": "string",
+          "name": "szDosErr04",
+          "comment": "DOS error 4.",
+          "length": 20
+        },
+        {
+          "offset": "0xaa7",
+          "type": "string",
+          "name": "szDosErr05",
+          "comment": "DOS error 5.",
+          "length": 14
+        },
+        {
+          "offset": "0xab5",
+          "type": "string",
+          "name": "szDosErr06",
+          "comment": "DOS error 6.",
+          "length": 27
+        },
+        {
+          "offset": "0xad0",
+          "type": "string",
+          "name": "szDosErr07",
+          "comment": "DOS error 7.",
+          "length": 31
+        },
+        {
+          "offset": "0xaef",
+          "type": "string",
+          "name": "szDosErr08",
+          "comment": "DOS error 8.",
+          "length": 20
+        },
+        {
+          "offset": "0xb03",
+          "type": "string",
+          "name": "szDosErr09",
+          "comment": "DOS error 9.",
+          "length": 24
+        },
+        {
+          "offset": "0xb1b",
+          "type": "string",
+          "name": "szDosErr0A",
+          "comment": "DOS error 10.",
+          "length": 20
+        },
+        {
+          "offset": "0xb2f",
+          "type": "string",
+          "name": "szDosErr0B",
+          "comment": "DOS error 11.",
+          "length": 15
+        },
+        {
+          "offset": "0xb3e",
+          "type": "string",
+          "name": "szDosErr0C",
+          "comment": "DOS error 12.",
+          "length": 25
+        },
+        {
+          "offset": "0xb57",
+          "type": "string",
+          "name": "szDosErr0D",
+          "comment": "DOS error 13.",
+          "length": 13
+        },
+        {
+          "offset": "0xb64",
+          "type": "string",
+          "name": "szDosErr0E",
+          "comment": "DOS error 14.",
+          "length": 9
+        },
+        {
+          "offset": "0xb6d",
+          "type": "string",
+          "name": "szDosErr0F",
+          "comment": "DOS error 15.",
+          "length": 21
+        },
+        {
+          "offset": "0xb82",
+          "type": "string",
+          "name": "szDosErr10",
+          "comment": "DOS error 16.",
+          "length": 36
+        },
+        {
+          "offset": "0xba6",
+          "type": "string",
+          "name": "szDosErr11",
+          "comment": "DOS error 17.",
+          "length": 15
+        },
+        {
+          "offset": "0xbb5",
+          "type": "string",
+          "name": "szDosErr12",
+          "comment": "DOS error 18.",
+          "length": 34
+        },
+        {
+          "offset": "0xbd7",
+          "type": "padding",
+          "name": "AlignInitKernel",
+          "comment": "Single 90h (NOP) byte after the DOS error strings; InitKernel starts at the even offset 0xBD8. Unreferenced - the assembler EVEN-directive fill (NOP in a code segment).",
+          "length": 1
+        },
+        {
+          "offset": "0xcfd",
+          "type": "string",
+          "name": "szDebugSegments",
+          "comment": "\"DS = %0x\\tCS = %0x\\n\" - no instruction or relocation references 0x0CFD; it sits between BindModule's RETF (0xCFC) and BindModule_AllocModuleRecord (0xD12). An unused PrintF format (debug leftover).",
+          "length": 21
+        },
+        {
+          "offset": "0xe6e",
+          "type": "string",
+          "name": "szTooManyPublics",
+          "comment": "BindModule_RegisterExports (0xE5C, DS=CS) when the public count reaches 200h (`cmp ax,200h` 0xE44), then KernelError.",
+          "length": 29
+        },
+        {
+          "offset": "0xeeb",
+          "type": "string",
+          "name": "szNoDataSpace",
+          "comment": "BindModule_ReadSharedChunk (0xED9) when the shared chunk does not fit (`add di,cx; jb` 0xE9E-0xEA1).",
+          "length": 26
+        },
+        {
+          "offset": "0x1017",
+          "type": "string",
+          "name": "szUnresolvedCount",
+          "comment": "\" %d Unresolved externals\\r\\n\" - no reference found (between ApplyNameRelocations' last jump 0x1015 and BindModule_ResolveImportChains 0x1032). Unused format.",
+          "length": 27
+        },
+        {
+          "offset": "0x1150",
+          "type": "farpointers",
+          "name": "UnresolvedExternalTrapPtr",
+          "comment": "Far pointer 0000:1158 (UnresolvedExternalTrap); segment word 0x1152 is an MZ relocation. PointFixupAtUnresolvedTrap (0x10E0) loads it via `mov di,1150h` with ES=CS and writes it into a pending fixup site (offset word es:[di] at 0x1106/0x111F, segment word es:[di+2] at 0x1138), so a call through a not-yet-resolved import lands in the trap.",
+          "count": 1,
+          "entryKind": "entry"
+        },
+        {
+          "offset": "0x1154",
+          "type": "bytes",
+          "length": 4,
+          "name": "UnusedAfterTrapPtr",
+          "comment": "Four zero bytes between UnresolvedExternalTrapPtr (0x1150-0x1153) and UnresolvedExternalTrap (0x1158). No instruction, relocation or pointer refers to 0x1154-0x1157 (PointFixupAtUnresolvedTrap reads only cs:[1150h]/[1152h]). Best guess: a reserved second far pointer or alignment of the trap routine to a multiple of 8."
+        },
+        {
+          "offset": "0x1183",
+          "type": "string",
+          "name": "szUnresolvedExternalCall",
+          "comment": "Message passed in DS:DX (`mov dx,1183h` 0x115C) to INT 3 with AX=0910h, SI=4647h (\"FG\"), DI=4A4Dh (\"JM\") - the Soft-ICE back-door interface (BCHK); the debugger displays it. CR-separated, NUL-terminated.",
+          "length": 91
+        },
+        {
+          "offset": "0x11de",
+          "type": "bytes",
+          "name": "UnresolvedTrapBreakpointBlock",
+          "comment": "Parameter block passed in DS:DX (`mov dx,11DEh` 0x1176) to the second Soft-ICE back-door call (INT 3, AX=0913h). Bytes: 00h, then far pointer 0000:1181 (MZ relocation at 0x11E1) = the trap's `jmp $` hang loop, then zeros/04h/01h. Most likely a breakpoint request on the hang loop; exact field layout and extent (assumed up to AddPendingFixup at 0x11F0) not confirmed.",
+          "length": 18
+        },
+        {
+          "offset": "0x127f",
+          "type": "string",
+          "name": "szNoUnresolvedSlots",
+          "comment": "AddPendingFixup (0x120E) when all 200h pending-fixup slots are in use; reported via FatalErrorExit (CALLF 0035h).",
+          "length": 41
+        },
+        {
+          "offset": "0x1345",
+          "type": "string",
+          "name": "szNameLibraryFull",
+          "comment": "InternNameGetId (0x1333) when the global name pool reaches 1000h bytes (`cmp di,1000h` 0x130D), then KernelError.",
+          "length": 42
+        },
+        {
+          "offset": "0x1411",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignDeadFatalPrintExit",
+          "comment": "Single 00h after CheckPublic's RETF (0x1410); DeadFatalPrintExit/InitMemory's object code starts at the even offset 0x1412. Unreferenced - word-alignment fill between source modules (cf. the 90h EVEN fill at 0xBD7)."
+        },
+        {
+          "offset": "0x1462",
+          "type": "string",
+          "name": "szBytesFree",
+          "comment": "InitMemory (0x1458): total free bytes (DS:21B9/21BB) after DOS and EMS setup.",
+          "length": 17
+        },
+        {
+          "offset": "0x1832",
+          "type": "string",
+          "name": "szDosBytesFree",
+          "comment": "InitDosMemory (0x1824): bytes free in conventional memory (largest DOS block * 16).",
+          "length": 32
+        },
+        {
+          "offset": "0x1882",
+          "type": "string",
+          "name": "szMemError",
+          "comment": "PrintF format for MemError (0x1875).",
+          "length": 23
+        },
+        {
+          "offset": "0x1899",
+          "type": "string",
+          "name": "szMemUnknownError",
+          "comment": "MemError message for codes > 4 (`mov si,1899h` 0x185B, `cmp cl,4; ja` 0x185E).",
+          "length": 21
+        },
+        {
+          "offset": "0x18ae",
+          "type": "string",
+          "name": "szMemErr0",
+          "comment": "MemError message list: 5 strings for codes 0-4; MemError (0x1863-0x186E) starts at `mov si,18AEh` and skips CX = code strings; bound `cmp cl,4; ja` (0x185E).",
+          "length": 20
+        },
+        {
+          "offset": "0x18c2",
+          "type": "string",
+          "name": "szMemErr1",
+          "comment": "MemError code 1.",
+          "length": 37
+        },
+        {
+          "offset": "0x18e7",
+          "type": "string",
+          "name": "szMemErr2",
+          "comment": "MemError code 2.",
+          "length": 33
+        },
+        {
+          "offset": "0x1908",
+          "type": "string",
+          "name": "szMemErr3",
+          "comment": "MemError code 3.",
+          "length": 21
+        },
+        {
+          "offset": "0x191d",
+          "type": "string",
+          "name": "szMemErr4",
+          "comment": "MemError code 4.",
+          "length": 32
+        },
+        {
+          "offset": "0x19ce",
+          "type": "bytes",
+          "name": "CharOutputRedirectOff",
+          "comment": "FFh = PutChar (0x194A) writes via INT 21h AH=2; cleared by RedirectCharOutput (0x19AE) to route characters to the far callback at 0x19CF (`call dword ptr cs:[19CFh]` 0x1975).",
+          "length": 1
+        },
+        {
+          "offset": "0x19CF",
+          "type": "farpointers",
+          "name": "CharOutputCallback",
+          "comment": "Far pointer set by RedirectCharOutput from DX:AX (offset 0x19B4, segment 0x19B8); called by PutChar (`call dword ptr cs:[19CFh]` 0x1975) with AL = character. Zero in the image.",
+          "count": 1
+        },
+        {
+          "offset": "0x19d3",
+          "type": "bytes",
+          "name": "CharInputRedirectOff",
+          "comment": "FFh = ConsoleGetKey (0x1985) reads via INT 21h AH=6; cleared by RedirectCharInput (0x19BE).",
+          "length": 1
+        },
+        {
+          "offset": "0x19D4",
+          "type": "farpointers",
+          "name": "CharInputCallback",
+          "comment": "Far pointer set by RedirectCharInput from DX:AX (0x19C4/0x19C8); called by ConsoleGetKey (0x199F), returns the key in AL. Zero in the image.",
+          "count": 1
+        },
+        {
+          "offset": "0x1a31",
+          "type": "string",
+          "name": "szEmmDeviceName",
+          "comment": "\"EMMXXXX0\" (not NUL-terminated): InitEms compares 8 bytes (`mov si,1A31h; mov cx,8; repe cmpsb` 0x19E0-0x19EB) against offset 0Ah of the INT 67h handler's segment - the standard EMS driver presence test.",
+          "length": 8
+        },
+        {
+          "offset": "0x1a39",
+          "type": "string",
+          "name": "szNoEmm",
+          "comment": "InitEms (0x1A28) when the EMMXXXX0 signature is absent.",
+          "length": 35
+        },
+        {
+          "offset": "0x1a5c",
+          "type": "string",
+          "name": "szEmmFound",
+          "comment": "InitEms (0x1A1A): EMS version from INT 67h AH=46h as two ASCII digits.",
+          "length": 39
+        },
+        {
+          "offset": "0x1afa",
+          "type": "string",
+          "name": "szEmsBytesFree",
+          "comment": "AllocEmsPool (0x1ACC): bytes allocated (16 KB * pages) and page-frame segment.",
+          "length": 53
+        },
+        {
+          "offset": "0x1b68",
+          "type": "pointers",
+          "name": "EmsErrorMessageTable",
+          "comment": "16 offsets of EMS error strings for codes 80h-8Fh, read by EmsError at 0x1B43-0x1B47 (`lea bx,[bx+1B68h]; mov si,cs:[bx]`) after `cmp al,8Fh; ja` / `cmp al,80h; jb` (0x1B36-0x1B3C). Note the original indexes with BL (`and bl,0Fh; shl bx,1` 0x1B3E) while the error code is in AL, so the message selected depends on whatever BL holds.",
+          "count": 16
+        },
+        {
+          "offset": "0x1b88",
+          "type": "string",
+          "name": "szEmmError",
+          "comment": "PrintF format used by EmsError (0x1B4E).",
+          "length": 23
+        },
+        {
+          "offset": "0x1b9f",
+          "type": "string",
+          "name": "szEmmUnknownError",
+          "comment": "EmsError default message (`mov si,1B9Fh` 0x1B33) for codes outside 80h-8Fh.",
+          "length": 21
+        },
+        {
+          "offset": "0x1bb4",
+          "type": "string",
+          "name": "szEmsErr80",
+          "comment": "EMS error 80h, EmsErrorMessageTable[0].",
+          "length": 19
+        },
+        {
+          "offset": "0x1bc7",
+          "type": "string",
+          "name": "szEmsErr81",
+          "comment": "EMS error 81h, EmsErrorMessageTable[1].",
+          "length": 40
+        },
+        {
+          "offset": "0x1bef",
+          "type": "string",
+          "name": "szEmsErr82",
+          "comment": "EMS error 82h, EmsErrorMessageTable[2].",
+          "length": 20
+        },
+        {
+          "offset": "0x1c03",
+          "type": "string",
+          "name": "szEmsErr83",
+          "comment": "EMS error 83h, EmsErrorMessageTable[3].",
+          "length": 15
+        },
+        {
+          "offset": "0x1c12",
+          "type": "string",
+          "name": "szEmsErr84",
+          "comment": "EMS error 84h, EmsErrorMessageTable[4].",
+          "length": 46
+        },
+        {
+          "offset": "0x1c40",
+          "type": "string",
+          "name": "szEmsErr85",
+          "comment": "EMS error 85h, EmsErrorMessageTable[5].",
+          "length": 26
+        },
+        {
+          "offset": "0x1c5a",
+          "type": "string",
+          "name": "szEmsErr86",
+          "comment": "EMS error 86h, EmsErrorMessageTable[6].",
+          "length": 44
+        },
+        {
+          "offset": "0x1c86",
+          "type": "string",
+          "name": "szEmsErr87",
+          "comment": "EMS error 87h, EmsErrorMessageTable[7].",
+          "length": 75
+        },
+        {
+          "offset": "0x1cd1",
+          "type": "string",
+          "name": "szEmsErr88",
+          "comment": "EMS error 88h, EmsErrorMessageTable[8].",
+          "length": 74
+        },
+        {
+          "offset": "0x1d1b",
+          "type": "string",
+          "name": "szEmsErr89",
+          "comment": "EMS error 89h, EmsErrorMessageTable[9].",
+          "length": 32
+        },
+        {
+          "offset": "0x1d3b",
+          "type": "string",
+          "name": "szEmsErr8A",
+          "comment": "EMS error 8Ah, EmsErrorMessageTable[10].",
+          "length": 97
+        },
+        {
+          "offset": "0x1d9c",
+          "type": "string",
+          "name": "szEmsErr8B",
+          "comment": "EMS error 8Bh, EmsErrorMessageTable[11].",
+          "length": 68
+        },
+        {
+          "offset": "0x1de0",
+          "type": "string",
+          "name": "szEmsErr8C",
+          "comment": "EMS error 8Ch, EmsErrorMessageTable[12].",
+          "length": 43
+        },
+        {
+          "offset": "0x1e0b",
+          "type": "string",
+          "name": "szEmsErr8D",
+          "comment": "EMS error 8Dh, EmsErrorMessageTable[13].",
+          "length": 101
+        },
+        {
+          "offset": "0x1e70",
+          "type": "string",
+          "name": "szEmsErr8E",
+          "comment": "EMS error 8Eh, EmsErrorMessageTable[14].",
+          "length": 92
+        },
+        {
+          "offset": "0x1ecc",
+          "type": "string",
+          "name": "szEmsErr8F",
+          "comment": "EMS error 8Fh, EmsErrorMessageTable[15]. This last code-segment string runs past the data-segment base (image 0x1EE0 = DS:0000), so DS:0000-000D are its tail bytes.",
+          "length": 34
+        },
+        {
+          "offset": "0x1eee",
+          "type": "bytes",
+          "name": "ConsoleLineMax",
+          "comment": "DS:000Eh. Max line length (FEh), compared against the char count in ConsoleReadLine (`mov di,dx(=0Eh)` 0x163; `cmp bl,[di]` 0x193/0x1D2). DOS buffered-input layout: max, count, text.",
+          "length": 1
+        },
+        {
+          "offset": "0x1eef",
+          "type": "bytes",
+          "name": "ConsoleLineLength",
+          "comment": "DS:000Fh. Line character count: ConsoleReadLine stores BL to [di+1] (0x26B); ExecuteCommandLine reads `mov cl,ds:[0Fh]` (0x2A9); RunScript resets/increments it per byte (0x47B/0x4A1/0x4C4).",
+          "length": 1
+        },
+        {
+          "offset": "0x1ef0",
+          "type": "bytes",
+          "name": "ConsoleLineText",
+          "comment": "DS:0010h. Line text: ConsoleReadLine writes [si+bx] with si = di+2 = 10h (0x165); ExecuteCommandLine tokenizes from `mov si,10h` (0x2AF), skipping lines that start with \"#\" (0x2B2, comment lines); RunScript reads script bytes here (`mov dx,10h` 0x478, INT 21h AH=3Fh one byte at a time). 256 bytes up to the history buffer (254 usable per ConsoleLineMax; no bound check on the script path).",
+          "length": 256
+        },
+        {
+          "offset": "0x1FF0",
+          "type": "records",
+          "name": "ConsoleHistory",
+          "comment": "DS:0110h. 5 history slots x 256 bytes as ConsoleLine records, each a copy of the {max, count, text} line buffer: stored at 0x276-0x287 (`mov si,110h; mov ah,[610h]`, i.e. 110h + 256*index, CX = count+2 bytes), recalled by keys 48h/50h at 0x211-0x23C (count then text copied back to DS:0Fh); index wraps at 5 (`cmp al,5` 0x208/0x291, reset to 4 on underflow 0x1F6). Only the dead ConsoleReadLine uses it.",
+          "count": 5,
+          "struct": "ConsoleLine"
+        },
+        {
+          "offset": "0x24f0",
+          "type": "bytes",
+          "name": "ConsoleHistoryIndex",
+          "comment": "DS:0610h. History slot index 0-4 (0x1EB-0x20C, 0x279, 0x289-0x295); zeroed at startup (entry 0xB).",
+          "length": 1
+        },
+        {
+          "offset": "0x24f1",
+          "type": "words",
+          "name": "ConsoleArgc",
+          "comment": "DS:0611h. Token count set by ExecuteCommandLine (0x2FF); passed in AX to handlers (0x395); checked by Cmd_Bind/Cmd_Call (`cmp ds:[611h],2`) and Cmd_Alias (`,3`).",
+          "count": 1
+        },
+        {
+          "offset": "0x24f3",
+          "type": "words",
+          "name": "ConsoleArgv",
+          "comment": "DS:0613h. Token pointers written by ExecuteCommandLine with `mov di,613h ... stosw` (0x2B7/0x2D4); passed as SI to handlers (0x392); argv[0] read at 0x366/0x447, argv[1] at 0x521/0x54D/0x65D, argv[2] at 0x62B. RunBootScript sets argv[0] = \"boot\" (0x77-0x7A). No bound check; 32 words up to ConsoleAliasCount.",
+          "count": 32
+        },
+        {
+          "offset": "0x2533",
+          "type": "words",
+          "name": "ConsoleAliasCount",
+          "comment": "DS:0653h. Number of key aliases: zeroed at startup (entry 0x5), incremented by Cmd_Alias (0x627), tested by ConsoleReadLine (0x16F) before looking a keypress up in ConsoleAliasTable.",
+          "count": 1
+        },
+        {
+          "offset": "0x2535",
+          "type": "bytes",
+          "name": "ConsoleAliasTable",
+          "comment": "DS:0655h. Alias records appended by Cmd_Alias (0x614-0x66F): one key byte (argv[2] parsed as up to 3 decimal digits) followed by the NUL-terminated command (argv[1] with \".\" replaced by space). ConsoleReadLine (0x1A7-0x1E6) matches the pressed key against each record's first byte and types the stored command, which executes immediately. No bound check; 1024 bytes up to ScriptNameBuffer.",
+          "length": 1024
+        },
+        {
+          "offset": "0x2935",
+          "type": "bytes",
+          "name": "ScriptNameBuffer",
+          "comment": "DS:0A55h. <argv[0]>.rkb file name built by RunScript (`mov di,0A55h`, up to 8 chars then \".rkb\" and NUL, 0x44B-0x465) and opened via `mov dx,0A55h` (0x466). Shipped bytes are a placeholder (00h + \"234567890123\" + 00h); 13 bytes used, 14 up to ScriptFileHandle.",
+          "length": 14
+        },
+        {
+          "offset": "0x2943",
+          "type": "words",
+          "name": "ScriptFileHandle",
+          "comment": "DS:0A63h. DOS handle of the running .RKB script (stored 0x473), cleared on completion (0x4D7) and closed by Cmd_Exit if nonzero (0x506-0x510).",
+          "count": 1
+        },
+        {
+          "offset": "0x2945",
+          "type": "string",
+          "name": "szAutorunFile",
+          "comment": "DS:0A65h. \"autorun.rko\" opened by BindAutorunModule (`mov dx,0A65h` 0x44/0x54) and passed to BindModule.",
+          "length": 12
+        },
+        {
+          "offset": "0x2951",
+          "type": "string",
+          "name": "szAutorunPublic",
+          "comment": "DS:0A71h. \"autorun\" called via CallPublic (`mov si,0A71h` 0x5E).",
+          "length": 8
+        },
+        {
+          "offset": "0x2959",
+          "type": "string",
+          "name": "szAutoclosePublic",
+          "comment": "DS:0A79h. \"autoclose\" called via CallPublic by CallAutoClose (`mov si,0A79h` 0x83).",
+          "length": 10
+        },
+        {
+          "offset": "0x2963",
+          "type": "string",
+          "name": "szBootScriptFile",
+          "comment": "DS:0A83h. \"boot.rkb\" probed by RunBootScript (`mov dx,0A83h` 0x67).",
+          "length": 9
+        },
+        {
+          "offset": "0x296c",
+          "type": "string",
+          "name": "szBootScriptName",
+          "comment": "DS:0A8Ch. \"boot\" stored as argv[0] by RunBootScript (`mov si,0A8Ch; mov ds:[613h],si` 0x77-0x7A) before RunScript appends \".rkb\".",
+          "length": 5
+        },
+        {
+          "offset": "0x2971",
+          "type": "string",
+          "name": "szPressAnyKey",
+          "comment": "DS:0A91h. \"Press any key to continue...$\" - \"$\"-terminated for INT 21h AH=9 in KernelError (`mov dx,0A91h` 0x12A).",
+          "length": 29
+        },
+        {
+          "offset": "0x298e",
+          "type": "words",
+          "name": "RelocTargetSegment",
+          "comment": "DS:0AAEh. Segment of the chunk currently being relocated: set to the shared segment (0xC57, 0xE93) or the module code segment (0xF13); read by ApplyNameRelocations (0xFF7/0x1009) and stored into pending fixups (0x1257).",
+          "count": 1
+        },
+        {
+          "offset": "0x2990",
+          "type": "words",
+          "name": "BindFileHandle",
+          "comment": "DS:0AB0h. DOS handle of the .RKO being bound (BindModule_OpenFile 0xD3F); used by every BindModule_* read.",
+          "count": 1
+        },
+        {
+          "offset": "0x2992",
+          "type": "bytes",
+          "name": "BindFileName",
+          "comment": "DS:0AB2h. Copy of the path given to BindModule (`mov di,0AB2h; mov cx,3Fh` 0xCCC-0xCD8: up to 63 chars + NUL).",
+          "length": 64
+        },
+        {
+          "offset": "0x29d2",
+          "type": "words",
+          "name": "NamePoolHandle",
+          "comment": "DS:0AF2h. AllocMem handle (DOS) of the 4 KB global name pool (InitKernel 0xBEC): every name ever interned (kernel publics, module exports and imports, module file names), lower-cased, NUL-terminated, back to back; the id of a name is its index (InternNameGetId 0x1308). Read by CheckNameAlreadyRegistered (0x12AF) and SeekGlobalNameById (0x1374).",
+          "count": 1
+        },
+        {
+          "offset": "0x29d4",
+          "type": "words",
+          "name": "PublicsTableHandle",
+          "comment": "DS:0AF4h. AllocMem handle (DOS) of the 4 KB publics table (InitKernel 0xC05): up to 200h 8-byte records +0 offset, +2 segment (far address of the public), +4 name id, +6 module number (byte; 0 = kernel), +7 unused (InitKernel 0xC9C-0xCAC, BindModule_RegisterExports 0xE07-0xE2C). Read at 0xC76, 0xDD4, 0x13AE, 0x6A5. The table itself is heap memory, not part of the image.",
+          "count": 1
+        },
+        {
+          "offset": "0x29d6",
+          "type": "words",
+          "name": "PendingFixupsHandle",
+          "comment": "DS:0AF6h. AllocMem handle (DOS) of the 6 KB pending-fixup pool (InitKernel 0xC1E, zero-filled at 0xC2B). Slots are 12 bytes starting at pool offset 1 (AddPendingFixup 0x11F8: `inc ax` before GetMemPointer), so offset 0 can mean \"no slot\": +0 next slot offset (chain), +2 target offset, +4 target segment, +6 original word at the target (the addend), +8 name id, +0Ah state (0 free, FFh pending, 80h resolved), +0Bh high byte of the relocation type word (mode bits 13-15) (0x1236-0x1275, ResolvePendingFixup 0x1067-0x10D4). Up to 200h slots (0x11FE). Heap memory, not part of the image. Read at 0x103E, 0x11F4.",
+          "count": 1
+        },
+        {
+          "offset": "0x29d8",
+          "type": "words",
+          "name": "KernelStackHandle",
+          "comment": "DS:0AF8h. AllocMem handle (DOS) of the 64 KB block (DX=1, AX=0) (0xC46) that is both the kernel stack and the shared data area: InitKernel sets SharedSegment to it (0xC53) and SS:SP = seg:0FF6h (0xC67-0xC6B); module shared chunks start at 1000h above the stack. KernelError and Cmd_Exit reset SS:SP = seg:0FFEh from it (0x10C, 0x4EA).",
+          "count": 1
+        },
+        {
+          "offset": "0x29da",
+          "type": "words",
+          "name": "ModuleCodeHandle",
+          "comment": "DS:0AFAh. AllocMem handle of the last module's private code block (BindModule_ReadHeaderAndAllocMem 0xD7C). Written only.",
+          "count": 1
+        },
+        {
+          "offset": "0x29DC",
+          "type": "words",
+          "count": 2,
+          "name": "UnusedHandleSlots",
+          "comment": "DS:0AFCh-0AFFh, between ModuleCodeHandle (0AFAh) and PublicsWriteOffset (0B00h). No instruction addresses DS:0AFC-0AFF (every kernel DS operand and immediate in this image was checked). Most likely two spare handle words of the handle block 0AF2h-0AFBh."
+        },
+        {
+          "offset": "0x29e0",
+          "type": "words",
+          "name": "PublicsWriteOffset",
+          "comment": "DS:0B00h. Dword write offset into the publics table (low 0xB00, high 0xB02): advanced by 8 per public (0xCB4/0xE33), used as the GetMemPointer offset (0xC6F/0xDCD).",
+          "count": 2
+        },
+        {
+          "offset": "0x29e4",
+          "type": "words",
+          "name": "SharedWriteOffset",
+          "comment": "DS:0B04h. Write offset into the shared segment (\"data area\"): starts at 1000h (0xC5E), each module's shared chunk is read at it (0xE8B) and it advances by the chunk size (0xECE); export offsets of non-module-relative exports are based on it (0xE1E). Cmd_Avail/GetFreeMem report its negation as data space free (0x598, 0x1800).",
+          "count": 1
+        },
+        {
+          "offset": "0x29e6",
+          "type": "words",
+          "name": "KernelUnusedB06",
+          "comment": "DS:0B06h. Zeroed by InitKernel (0xC63); no reader found.",
+          "count": 1
+        },
+        {
+          "offset": "0x29e8",
+          "type": "bytes",
+          "name": "ModuleCount",
+          "comment": "DS:0B08h. Number of bound modules: incremented after the kernel registers its own publics (0xCC4, module 0) and after each BindModule (0xCF8); selects the module record (0xD15) and is stored into each public (0xE29); ResolveImportChains iterates it (0x1032).",
+          "length": 1
+        },
+        {
+          "offset": "0x29e9",
+          "type": "words",
+          "name": "CurrentModuleRecord",
+          "comment": "DS:0B09h. Pointer to the current module record (0xD1E), used by AddPendingFixup (0x1216).",
+          "count": 1
+        },
+        {
+          "offset": "0x29EB",
+          "type": "records",
+          "name": "ModuleRecords",
+          "comment": "DS:0B0Bh. 8-byte module records at 0B0Bh + 8*ModuleCount (BindModule_AllocModuleRecord 0xD12-0xD1C): +0 pending-fixup count (`inc word ptr [bx]` 0x127C; reset to 0 when a chain starts, 0x1227), +2 chain head / +4 chain tail = offsets of 12-byte slots in the pending-fixup pool (AddPendingFixup 0x121A-0x1233; walked from +2 by BindModule_ResolveImportChains 0x104B), +6 module-name id - written at 0xD29 but wiped by the record zero-fill that follows (0xD30-0xD35), and never read. Record 0 is the kernel (ModuleCount is already 1 when the first module binds). 32 records up to NameCount; no bound check on the module count.",
+          "count": 32,
+          "struct": "ModuleRecord"
+        },
+        {
+          "offset": "0x2aeb",
+          "type": "words",
+          "name": "NameCount",
+          "comment": "DS:0C0Bh. Global name-pool entry count: next id returned by InternNameGetId (0x1329-0x132C); loop bound in CheckNameAlreadyRegistered (0x12C4) and Cmd_LNames (0x79F).",
+          "count": 1
+        },
+        {
+          "offset": "0x2aed",
+          "type": "bytes",
+          "name": "NameLengthByte",
+          "comment": "DS:0C0Dh. Length-prefix byte of the next .RKO name-table entry (BindModule_ReadNameTable reads 1 byte to `mov dx,0C0Dh` 0xDA8, then that many bytes).",
+          "length": 1
+        },
+        {
+          "offset": "0x2aee",
+          "type": "bytes",
+          "name": "ModuleNameTableBuffer",
+          "comment": "DS:0C0Eh. The bound module's name table, read entry by entry with `mov di,0C0Eh` (0xD95-0xDB9) and indexed by SeekNameSlot (0x13A0). 4 KB up to PublicsCount.",
+          "length": 4096
+        },
+        {
+          "offset": "0x3aee",
+          "type": "words",
+          "name": "PublicsCount",
+          "comment": "DS:1C0Eh. Number of registered publics: incremented per public (0xCBE, 0xE3D), capped at 200h (0xE44); loop bound for ResolvePublicAddress (0x13BF) and Cmd_LPublics (0x6B5).",
+          "count": 1
+        },
+        {
+          "offset": "0x3AF0",
+          "type": "records",
+          "name": "ExportDescriptorBuffer",
+          "comment": "DS:1C10h. 4-byte .RKO export descriptor read by BindModule_RegisterExports (`mov cx,4; mov dx,1C10h` 0xDE6-0xDEF): name index byte (0x1C10, 0xDF8), flags byte (0x1C11, 0xE13: 0 = offset in the shared segment), offset word (0x1C12, 0xE0B).",
+          "count": 1,
+          "struct": "RkoExport"
+        },
+        {
+          "offset": "0x3af4",
+          "type": "words",
+          "name": "SharedSegment",
+          "comment": "DS:1C14h. Segment of the shared data area (the KernelStackHandle block, 0xC53); target of simple-relocation mode 0 (0xF64) and base for shared exports (0xE1A, 0xE8F).",
+          "count": 1
+        },
+        {
+          "offset": "0x3af6",
+          "type": "words",
+          "name": "ModuleSharedBase",
+          "comment": "DS:1C16h. This module's offset in the shared segment (0xEC0), added to words by simple-relocation mode bit 0 (`mov bp,ds:[1C16h]` 0xF2C; `add es:[bx+di],bp` 0xF57).",
+          "count": 1
+        },
+        {
+          "offset": "0x3af8",
+          "type": "words",
+          "name": "ModuleCodeSegment",
+          "comment": "DS:1C18h. Segment of the module's private code block (0xD8B); code is read there (0xF10) and exports with flags != 0 use it (0xE0F); simple-relocation mode 2 writes the code segment (ES, 0xF70).",
+          "count": 1
+        },
+        {
+          "offset": "0x3AFA",
+          "type": "records",
+          "name": "SimpleRelocBuffer",
+          "comment": "DS:1C1Ah. 3-byte simple relocation record read by ApplySimpleRelocations (`mov cx,3; mov dx,1C1Ah` 0xF42-0xF45): mode byte (bit 0: add ModuleSharedBase; else bit 1 clear: store SharedSegment, bit 1 set: store the module code segment; 0xF4C-0xF72) and target offset word (0x1C1B).",
+          "count": 1,
+          "struct": "RkoSimpleReloc"
+        },
+        {
+          "offset": "0x3AFD",
+          "type": "records",
+          "name": "RkoHeaderBuffer",
+          "comment": "DS:1C1Dh. 16-byte .RKO header read by BindModule_ReadHeaderAndAllocMem (`mov cx,10h; mov dx,1C1Dh` 0xD5E-0xD61): nameCount (1C1D, 0xD98), exportCount (1C1F, 0xDDF), sharedSize (1C21, 0xE97/0xECB), sharedNameRelocs (1C23, 0xEB5), sharedSimpleRelocs (1C25, 0xEC4), codeSize (1C27, 0xD6D/0xF05), codeNameRelocs (1C29, 0xF1F), codeSimpleRelocs (1C2B, 0xF30).",
+          "count": 1,
+          "struct": "RkoHeader"
+        },
+        {
+          "offset": "0x3B0D",
+          "type": "records",
+          "name": "NameRelocBuffer",
+          "comment": "DS:1C2Dh. 4-byte name relocation record read by ApplyNameRelocations (`mov cx,4; mov dx,1C2Dh` 0xF8B-0xF8E): type word (index = `and ah,1Fh`, 13 bits, 0xF98; 4000h = store segment, 8000h = add word, else add byte; 2000h set = absolute, clear = self-relative: subtract target+2, 0xFCE-0xFD7) and target offset word (1C2F).",
+          "count": 1,
+          "struct": "RkoNameReloc"
+        },
+        {
+          "offset": "0x3b11",
+          "type": "words",
+          "name": "UnresolvedImportCount",
+          "comment": "DS:1C31h. Zeroed per relocation pass (0xF80), incremented per unresolved import (0xFA5), tested at 0xFAF.",
+          "count": 1
+        },
+        {
+          "offset": "0x3b13",
+          "type": "string",
+          "name": "KernelPublicNames",
+          "comment": "DS:1C33h. 15 NUL-terminated names of the kernel's own publics, registered by InitKernel (`mov bx,1C33h; mov cx,0Fh` 0xC86-0xC8C, each interned via InternNameGetId).",
+          "length": 170
+        },
+        {
+          "offset": "0x3BBD",
+          "type": "farpointers",
+          "name": "KernelPublicAddresses",
+          "comment": "15 far pointers paired with KernelPublicNames (`mov si,1CDDh`, two lodsw per entry 0xC89-0xCA6) = the kernel public API: AllocMem, GetMemPointer, FreeMem, GetFreeMem, MemError, DOSError, PrintF, PrintZ, CallPublic, CheckPublic, RedirectCharOutput, RedirectCharInput, AddCmndTable, KernelError, BindModule. All 15 segment words are MZ relocations (image 0x3BBF-0x3BF7), so every offset is a routine in this image.",
+          "count": 15,
+          "entryKind": "entry"
+        },
+        {
+          "offset": "0x3BF9",
+          "type": "bytes",
+          "length": 3,
+          "name": "UnusedAfterPublicAddresses",
+          "comment": "DS:1D19h-1D1Bh, after KernelPublicAddresses (ends at DS:1D18h) and before DosLargestBlockParas (DS:1D1Ch). No reference to DS:1D19-1D1B anywhere in the image. Probably fill so the memory-manager variables start at the word boundary 1D1Ch."
+        },
+        {
+          "offset": "0x3bfc",
+          "type": "words",
+          "name": "DosLargestBlockParas",
+          "comment": "DS:1D1Ch. Largest free DOS block in paragraphs (INT 21h AH=48h, BX=FFFFh, 0x180F). Written only.",
+          "count": 1
+        },
+        {
+          "offset": "0x3BFE",
+          "type": "words",
+          "count": 2,
+          "name": "UnusedMem1D1E",
+          "comment": "DS:1D1Eh-1D21h, between DosLargestBlockParas (1D1Ch) and EmsHandle (1D22h). Never referenced (all memory-manager DS operands checked). Best guess: a dropped dword (e.g. DOS bytes free) of the memory manager's variable block."
+        },
+        {
+          "offset": "0x3c02",
+          "type": "words",
+          "name": "EmsHandle",
+          "comment": "DS:1D22h. EMS handle from INT 67h AH=43h (0x1AE6); released with AH=45h at shutdown (0x1480); used by the EMS mapping paths (0x1634, 0x16DF, 0x16FB, 0x1725).",
+          "count": 1
+        },
+        {
+          "offset": "0x3c04",
+          "type": "words",
+          "name": "EmsPagesAllocated",
+          "comment": "DS:1D24h. Number of 16 KB pages requested from EMS (0x1AD5). Written only.",
+          "count": 1
+        },
+        {
+          "offset": "0x3c06",
+          "type": "words",
+          "name": "EmsPageFrameSegment",
+          "comment": "DS:1D26h. EMS page frame segment (INT 67h AH=41h, 0x1A95); used as the mapped-data segment (0x164A, 0x1721).",
+          "count": 1
+        },
+        {
+          "offset": "0x3c08",
+          "type": "words",
+          "name": "EmsAllocCursor",
+          "comment": "DS:1D28h. Dword (low 1D28, high 1D2A) linear offset of the next EMS allocation (AllocMem 0x1505-0x151B); compared by FreeMem to detect the last block (0x16AC-0x16B6, where it is not rewound - see FreeMem) and lowered after a compaction (0x17CC).",
+          "count": 2
+        },
+        {
+          "offset": "0x3c0c",
+          "type": "words",
+          "name": "EmsBytesFree",
+          "comment": "DS:1D2Ch. Dword (low 1D2C, high 1D2E) EMS bytes still free: initialized from pages*4000h (0x1AB7), decremented by AllocMem (0x14E4-0x14F6), restored by FreeMem; returned by GetFreeMem in CX:BX (BX = low word 0x17F8, CX = high word 0x17FC).",
+          "count": 2
+        },
+        {
+          "offset": "0x3c10",
+          "type": "words",
+          "name": "EmsBytesTotal",
+          "comment": "DS:1D30h. Dword (low 1D30, high 1D32) total EMS pool bytes (0x1AB0/0x1AED). Written only.",
+          "count": 2
+        },
+        {
+          "offset": "0x3C14",
+          "type": "words",
+          "count": 1,
+          "name": "UnusedMem1D34",
+          "comment": "DS:1D34h-1D35h, between EmsBytesTotal (1D30h-1D33h) and EmsPresent (1D36h). Never referenced. Unused memory-manager variable."
+        },
+        {
+          "offset": "0x3c16",
+          "type": "bytes",
+          "name": "EmsPresent",
+          "comment": "DS:1D36h. FFh if the EMMXXXX0 driver was found (0x19F0), 0 otherwise (0x1A23); AllocEmsPool returns early when 0 (0x1A83).",
+          "length": 1
+        },
+        {
+          "offset": "0x3C17",
+          "type": "padding",
+          "length": 1,
+          "name": "AlignMemBlockTable",
+          "comment": "DS:1D37h, after the EmsPresent byte; MemBlockTable starts at the even DS:1D38h. Never referenced - word-alignment fill."
+        },
+        {
+          "offset": "0x3C18",
+          "type": "records",
+          "name": "MemBlockTable",
+          "comment": "DS:1D38h. AllocMem block table: 80h entries x 9 bytes; the handle's low byte is the index (`mov ax,9; mul bx; add ax,1D38h` 0x15AB-0x15B0/0x1667-0x166C). +0 type (0 free, 2 DOS block, 8 EMS block; AllocMem 0x1573/0x151F), +1 address dword (DOS: offset word 0 + segment word, 0x156B/0x1570, read with `les di,[si+1]` 0x15D2; EMS: linear offset in the EMS pool, 0x150D/0x1510), +5 size dword in bytes rounded to 16 (0x14FF/0x1565). Zeroed by InitMemory (`mov di,1D38h; mov cx,480h` 0x1437-0x1443); scanned by FindFreeMemBlockSlot (0x1584), ShutdownMemory (0x1496) and FreeMem (0x179E, bounded by MemBlockTableEnd).",
+          "count": 128,
+          "struct": "MemBlock"
+        },
+        {
+          "offset": "0x4098",
+          "type": "bytes",
+          "name": "MemFlags",
+          "comment": "DS:21B8h. Bit 1 = DOS blocks were allocated (0x182C, tested 0x148F), bit 3 = EMS pool allocated (0x1AE1, tested 0x1479); zeroed 0x142D.",
+          "length": 1
+        },
+        {
+          "offset": "0x4099",
+          "type": "words",
+          "name": "TotalBytesFree",
+          "comment": "DS:21B9h. Dword (low 21B9, high 21BB) sum of DOS and EMS free bytes (0x181A, 0x1ABE), printed by InitMemory (0x1450).",
+          "count": 2
+        },
+        {
+          "offset": "0x409d",
+          "type": "words",
+          "name": "MemUnused21BD",
+          "comment": "DS:21BDh. Zeroed by InitMemory (0x142A); no reader found.",
+          "count": 1
+        },
+        {
+          "offset": "0x409f",
+          "type": "words",
+          "name": "MemBlockTableEnd",
+          "comment": "DS:21BFh. End pointer of MemBlockTable, set to 21B8h (0x1430-0x1433), compared in FreeMem (0x17A4).",
+          "count": 1
+        }
+      ],
+      "noReturn": [
+        "0x35"
+      ],
+      "endsFlow": [
+        "0x33",
+        "0x42",
+        "0x141A",
+        "0x1B66"
+      ],
+      "structRefs": [
+        {
+          "from": "0x163",
+          "to": "0x26E",
+          "reg": "di",
+          "struct": "ConsoleLine"
+        },
+        {
+          "from": "0x350",
+          "to": "0x36A",
+          "reg": "di",
+          "struct": "KernelCommand"
+        },
+        {
+          "from": "0x382",
+          "to": "0x382",
+          "reg": "di",
+          "struct": "KernelCommand"
+        },
+        {
+          "from": "0x423",
+          "to": "0x430",
+          "reg": "si",
+          "struct": "KernelCommand"
+        },
+        {
+          "from": "0x435",
+          "to": "0x438",
+          "reg": "di",
+          "struct": "KernelCommand"
+        },
+        {
+          "from": "0x6C8",
+          "to": "0x6E7",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0xC9C",
+          "to": "0xCAC",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0xD29",
+          "to": "0xD29",
+          "reg": "di",
+          "struct": "ModuleRecord"
+        },
+        {
+          "from": "0xE07",
+          "to": "0xE2C",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0xFCB",
+          "to": "0x1005",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0x104B",
+          "to": "0x104B",
+          "reg": "di",
+          "struct": "ModuleRecord"
+        },
+        {
+          "from": "0x1058",
+          "to": "0x1058",
+          "reg": "di",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x1067",
+          "to": "0x106F",
+          "reg": "di",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x108B",
+          "to": "0x10C7",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0x107C",
+          "to": "0x10D4",
+          "reg": "si",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x10F7",
+          "to": "0x113F",
+          "reg": "si",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x1201",
+          "to": "0x126A",
+          "reg": "di",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x1275",
+          "to": "0x1275",
+          "reg": "di",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x1230",
+          "to": "0x1230",
+          "reg": "si",
+          "struct": "PendingFixup"
+        },
+        {
+          "from": "0x1216",
+          "to": "0x127C",
+          "reg": "bx",
+          "struct": "ModuleRecord"
+        },
+        {
+          "from": "0x13C3",
+          "to": "0x13C3",
+          "reg": "di",
+          "struct": "PublicRecord"
+        },
+        {
+          "from": "0x149C",
+          "to": "0x14A2",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x14FF",
+          "to": "0x151F",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x1565",
+          "to": "0x1573",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x158C",
+          "to": "0x158C",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x15D2",
+          "to": "0x1607",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x1691",
+          "to": "0x16D0",
+          "reg": "si",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x1715",
+          "to": "0x171E",
+          "reg": "bx",
+          "struct": "MemBlock"
+        },
+        {
+          "from": "0x1787",
+          "to": "0x17C4",
+          "reg": "si",
+          "struct": "MemBlock"
+        }
+      ]
+    }
+  }
+}

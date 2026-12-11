@@ -1,0 +1,509 @@
+{
+  "module": "LOAD",
+  "sections": {
+    "code": {
+      "code": [
+        {
+          "offset": "0x0",
+          "name": "OpenFile",
+          "kind": "entry",
+          "comment": "OpenFile: LOAD.RKO export - open a file as \"the current file\" (from the file cache if possible), detecting GSCM compression.\nIn: DX:SI -> NUL-terminated path; SS = the kernel's shared segment (true for all module code) | Out: CF clear: DX:AX = logical file length (the decompressed length for a GSCM file), file positioned at 0; CF set: the file could not be opened | Destroys: AX, BX, CX, DX, DI, ES, and SI when the file is cached by this call (CacheOneFile leaves SI past the copied basename, 0x1D6-0x1E3); SI is preserved on a cache hit or the plain DOS path; DS, BP preserved\nDetails: there is exactly one current file (state in LOAD's shared chunk, addressed with SS: overrides). Zeroes CurFilePos (0x3-0x9). FindCachedFileByBasename; on a miss CacheOneFile loads the whole file into a cache slot (it only works if a slot is free and EMS memory can be had); either way a cached file is served from memory: CurFileHandle = memory handle, CurFileSize and CurCachedSize from the slot, CurCacheSlotPtr, CurFileMode = FFh (0x1A-0x43). If caching failed: INT 21h AX=3D00h, AX=4202h to get the length, AX=4200h back to 0, CurFileMode = 0Fh (0xC3-0x101). Then (0x49) reads 8 bytes with ReadBytesPlain into GscmHeaderBuffer: \"GSCM\" (two word compares 5347h/4D43h, 0x59-0x69) -> CurFileSize = the header's decompressed-size dword, GscmActive = FFh, GSCM stream state reset (0x6B-0x98); otherwise GscmActive = 0 and MoveFPtr(0) via a far call into this module (0xA2-0xAC). DOS errors leave CF set (the handle is not closed if the length seek fails). Far."
+        },
+        {
+          "offset": "0x109",
+          "name": "FindCachedFileByBasename",
+          "kind": "entry",
+          "comment": "FindCachedFileByBasename: look up a path's basename in the 100-slot file cache.\nIn: DX:SI -> path | Out: CF clear: ES:DI -> matching FileCacheSlots record (ES = SS); CF set: ES:DI -> first free record and CX = 100 - its index (CX = 0 and DI = 76Ch, one past the table, when all 100 are in use) | Destroys: AX, BX, CX, DI, ES (DS, DX, SI preserved)\nDetails: finds the basename by scanning back from the NUL for ':', '\\\\' or '/' (0x117-0x133) and stores its offset in CurBasenamePtr (0x134). Compares it byte for byte, case-sensitively, with the name of every record whose handle (+0Dh) is nonzero - empty records are skipped, not treated as the end (0x13A-0x158). Miss: second pass for the first record with handle 0 (0x15A-0x16A). CacheOneFile relies on the CX it leaves behind. Near."
+        },
+        {
+          "offset": "0x178",
+          "name": "CacheOneFile",
+          "kind": "entry",
+          "comment": "CacheOneFile: read a whole file into EMS memory and record it in a free cache slot.\nIn: ES:DI -> free FileCacheSlots record and CX != 0 (both as left by a FindCachedFileByBasename miss; CX = 0 means the cache is full); DX:SI -> path; CurBasenamePtr set | Out: CF clear: record filled (name, handle, size), CurFileSize = file length, ES:DI -> record; CF set: not cached (open failed, no free slot, or no EMS) | Destroys: AX, BX, CX, BP, and SI on success (left past the copied basename's NUL, 0x1D6-0x1E3); DX and DS preserved (0x1D1, 0x1E4)\nDetails: returns CF at once when CX = 0 (0x178), which is what protects the table from the all-slots-used DI = 76Ch. INT 21h AX=3D00h (0x17F-0x186); length via AX=4202h into the record (+0Fh high, +11h low) and CurFileSize, then back to 0 (0x190-0x1B1). AllocMem(DX:AX = length, BX = 8 = EMS only) (0x1B8-0x1C3) - without EMS every file falls back to plain DOS reads in OpenFile; on failure closes the file and returns CF (0x1F3-0x1F9). Stores the handle at +0Dh, copies the basename to +0 (0x1CC-0x1E3) and BulkReadIntoCacheBuffer reads the file and closes it (0x1E8-0x1EC); a read error there is ignored (the slot stays filled). Near; called by OpenFile and CacheFiles."
+        },
+        {
+          "offset": "0x1FB",
+          "name": "CloseFile",
+          "kind": "entry",
+          "comment": "CloseFile: LOAD.RKO export - close the current file.\nIn: none | Out: CF set on a DOS close error | Destroys: AX, BX\nDetails: cached (CurFileMode = FFh): just sets CurFileMode = 0, the data stays cached (0x1FB-0x201, 0x210). Otherwise INT 21h AH=3Eh on CurFileHandle (0x203-0x20A); CurFileMode is left at 0Fh and GscmActive is not cleared on either path. Far."
+        },
+        {
+          "offset": "0x21A",
+          "name": "MoveFPtr",
+          "kind": "entry",
+          "comment": "MoveFPtr: LOAD.RKO export - seek the current file to an absolute position.\nIn: DX:CX = position (DX high word) | Out: CF set if the position is past the end of a cached file, the seek goes backwards in a GSCM stream, or DOS fails | Destroys: AX, BX, CX, DX (GSCM path also SI, DI, ES)\nDetails: GscmActive = FFh -> GscmSeek (logical position, forward only, 0x21A-0x222). DOS file (CurFileMode = 0Fh) -> INT 21h AX=4200h with CX:DX swapped into place (0x24B-0x255). Cached file -> position must be <= CurCachedSize (equal is allowed), then CurFilePos = DX:CX, no I/O (0x22D-0x244). Far; OpenFile reaches it through a self-relocated CALLF (simple reloc mode 2 = this module's own code segment)."
+        },
+        {
+          "offset": "0x261",
+          "name": "ReadBytes",
+          "kind": "entry",
+          "comment": "ReadBytes: LOAD.RKO export - read from the current position of the current file.\nIn: DX:AX = byte count, ES:DI -> destination (any size; blocks are split at 32 KB) | Out: CF clear = read; CF set = DOS read error or zero-byte read (a cached file already at/after its end does NOT return CF: see ReadBytesPlain, it crashes); ES:DI is returned past the data (cached: ES += 800h per 32 KB and DI += the rest; GSCM: normalised; DOS file: only DI += low word of the count, 0x2F9) | Destroys: AX, BX, CX, DX, SI, BP, DI, ES (as above)\nDetails: GscmActive = FFh -> GscmReadBytes (decompressing, 0x269); otherwise falls into ReadBytesPlain. Far."
+        },
+        {
+          "offset": "0x26C",
+          "name": "ReadBytesPlain",
+          "kind": "entry",
+          "comment": "ReadBytesPlain: ReadBytes without the GSCM redirect (raw file bytes).\nIn: DX:AX = count, ES:DI -> destination | Out: as ReadBytes (ES:DI past the data) | Destroys: AX, BX, CX, DX, SI, BP, DI, ES\nDetails: DOS file (CurFileMode = 0Fh): DosReadBytesChunked with BX = CurFileHandle, then DI += AX (0x2E9-0x2FC). Cached file: the count is clamped to CurCachedSize - CurFilePos (0x274-0x2A0); CopyRequestRecord (SS:77Dh, addressed through BP so the default SS segment applies) gets the length and the memory handle (0x2A5-0x2B5); if CurFilePos >= CurCachedSize (0x2B8-0x2CF) it jumps to `stc; retf` at 0x2FD with the two words pushed at 0x2AE-0x2AF still on the stack, so RETF pops the clamped count as the return address - reading a cached file at its end crashes instead of returning CF (original bug; latent: ParseIFF and LoadFile never read past the end). Else CopyFromCacheBuffer from offset CurFilePos and CurFilePos += clamped count (0x2D1-0x2E2). Far; called with push cs by OpenFile (GSCM probe) and GscmLoadChunk (compressed chunk fields)."
+        },
+        {
+          "offset": "0x2FF",
+          "name": "CacheFiles",
+          "kind": "entry",
+          "comment": "CacheFiles: LOAD.RKO export - preload a list of files into the cache.\nIn: DX:SI -> sequence of NUL-terminated paths ended by a byte FFh | Out: SI -> the FFh terminator; failures are ignored | Destroys: AX, BX, CX, DX, SI, DI, ES, BP (DS preserved)\nDetails: DS = DX (0x300); per name: FindCachedFileByBasename, on a miss CacheOneFile (0x308-0x30D); then skip to after the NUL (0x311-0x318); stops at FFh (0x303). Far."
+        },
+        {
+          "offset": "0x31D",
+          "name": "FreeCache",
+          "kind": "entry",
+          "comment": "FreeCache: LOAD.RKO export - evict every cached file.\nIn: none | Out: cache table zeroed | Destroys: AX, BX, CX, DI, ES, BP\nDetails: for all 100 records ([bp+...] addressing = SS, the shared segment) with a nonzero handle, FreeMem (0x323-0x33D); a FreeMem failure jumps to ErrorHandler (0x335) - with AX not set to an error code, since FreeMem restores AX. Then zero-fills 76Ch bytes = exactly FileCacheSlots (0x33F-0x349); the current-file state after it is left alone. Far."
+        },
+        {
+          "offset": "0x34C",
+          "name": "FreeFile",
+          "kind": "entry",
+          "comment": "FreeFile: LOAD.RKO export - evict one cached file.\nIn: DX:SI -> name, compared case-sensitively with the stored basename (the path is NOT reduced to its basename here, unlike OpenFile) | Out: none; nothing happens if no slot matches | Destroys: AX, BX, CX (SI, DS, BP preserved)\nDetails: same 100-record scan as FindCachedFileByBasename, inlined (0x34C-0x372); on a match FreeMem(handle) (error -> ErrorHandler) and handle = 0 marks the slot free (0x374-0x387). The name bytes stay. Far."
+        },
+        {
+          "offset": "0x38F",
+          "name": "LoadFile",
+          "kind": "entry",
+          "comment": "LoadFile: LOAD.RKO export - read a whole file into memory.\nIn: DX:SI -> path, ES:DI -> destination large enough for the (decompressed) file | Out: CF clear = loaded and closed; CF set = open or read failed (after a read failure the file is left open) | Destroys: as OpenFile + ReadBytes + CloseFile (AX, BX, CX, DX, DI, ES, BP; SI)\nDetails: OpenFile (ES:DI saved around it), ReadBytes with the returned DX:AX length, CloseFile (0x38F-0x3A3). GSCM files are decompressed transparently. Far."
+        },
+        {
+          "offset": "0x3A6",
+          "name": "DosReadBytesChunked",
+          "kind": "entry",
+          "comment": "DosReadBytesChunked: INT 21h AH=3Fh read of a 32-bit count into ES:DI.\nIn: BX = DOS handle, DX:AX = count, ES:DI -> destination | Out: CF clear = read; CF set = DOS error or a read that returned 0 bytes (stack restored from BP) | Destroys: AX, CX, DX, BP (DS preserved)\nDetails: count < 64 KB (DX = 0): one read of AX bytes (0x3AF-0x3B1 -> 0x3DD) - so a 0-byte request fails. Otherwise splits the count into (count >> 15) reads of 8000h bytes, adding 800h to the destination segment after each, and a final read of count & 7FFFh (0x3B3-0x3E7). Short but nonzero reads are accepted. Near."
+        },
+        {
+          "offset": "0x3F1",
+          "name": "BulkReadIntoCacheBuffer",
+          "kind": "entry",
+          "comment": "BulkReadIntoCacheBuffer: read an open DOS file into a memory block, then close it.\nIn: BX = DOS handle, DI = AllocMem handle of the destination block, CurFileSize = byte count | Out: CF set on a read/close error or a GetMemPointer failure | Destroys: AX, BX, CX, DI, ES, BP (DS, DX preserved)\nDetails: splits the size like DosReadBytesChunked: per 32 KB piece GetMemPointer(handle, offset) to map the EMS window (0x40D-0x41D), INT 21h AH=3Fh 8000h bytes (0x420-0x425); then the remainder (0x435-0x44D); INT 21h AH=3Eh closes the file (0x451). Near; only CacheOneFile calls it."
+        },
+        {
+          "offset": "0x463",
+          "name": "CopyFromCacheBuffer",
+          "kind": "entry",
+          "comment": "CopyFromCacheBuffer: copy bytes out of a cached file's memory block.\nIn: DX:AX = offset in the block, SS:BP -> request record (+0Dh memory handle, +0Fh/+11h byte count high/low - CopyRequestRecord), ES:DI -> destination | Out: CF clear; ES:DI -> past the copied bytes (ES += 800h per 32 KB piece, DI += the remainder) | Destroys: AX, BX, CX, SI, DI, ES (DS, DX preserved)\nDetails: 32 KB pieces: GetMemPointer(handle, offset) gives DS:SI (which maps the EMS pages), `rep movsb` 8000h, ES += 800h, offset += 8000h (0x47D-0x4A4); then the remainder (0x4A6-0x4BA). Near; called by ReadBytesPlain."
+        },
+        {
+          "offset": "0x4C0",
+          "name": "IFFReadTag",
+          "kind": "entry",
+          "comment": "IFFReadTag: read a 4-byte IFF tag into IFFTagBuffer and advance a position counter.\nIn: stack: far pointer to a dword file-position counter (pushed segment, then offset); DS must equal that segment (the add uses DS:DI) | Out: IFFTagBuffer (shared 794h) = next 4 file bytes; counter += 4; pops its argument (`ret 4`) | Destroys: AX, BX, CX, DX, SI\nDetails: ReadBytes(4) to SS:794h (0x4C5-0x4D3), `les di,[bp+4]` then `add [di],4` with DS (0x4D7-0x4DD). Near; used by ParseIFF and ParseIFFSections, where DS = SS."
+        },
+        {
+          "offset": "0x4E7",
+          "name": "IFFReadLengthBE",
+          "kind": "entry",
+          "comment": "IFFReadLengthBE: read a big-endian dword (an IFF length) and convert it in place.\nIn: stack (pushed in this order): far pointer to the destination dword, far pointer to the position counter; DS = counter segment | Out: destination = little-endian length; counter += 4; `ret 8` | Destroys: AX, BX, CX, DX, SI\nDetails: ReadBytes(4) to the destination (0x4EC-0x4F6), swaps both bytes and words (0x4FA-0x50B), counter += 4 (0x50F-0x515). Near."
+        },
+        {
+          "offset": "0x51F",
+          "name": "IFFSkipSection",
+          "kind": "entry",
+          "comment": "IFFSkipSection: move the position counter past a section and seek there.\nIn: stack (pushed in this order): far pointer to the section length dword, far pointer to the position counter | Out: counter += length; file positioned at the counter (MoveFPtr; its CF is ignored); `ret 8` | Destroys: AX, BX, CX, DX (DS, SI, ES, DI preserved)\nDetails: 0x526-0x53F. Because the seek is absolute, a handler may read any amount of its section. No IFF pad byte is skipped for odd lengths. Near."
+        },
+        {
+          "offset": "0x54B",
+          "name": "IFFDispatchSection",
+          "kind": "entry",
+          "comment": "IFFDispatchSection: call the caller's handler for the section tag in IFFTagBuffer.\nIn: stack: section length dword (high word pushed first); DS = SS; IFFHandlerTablePtr set by ParseIFF | Out: `ret 4` | Destroys: AX, DX + whatever the handler destroys\nDetails: walks the caller's table of 8-byte records {tag dword stored byte-reversed, far handler}, ended by a zero tag dword (0x550-0x55B); each tag is byte-swapped and compared with IFFTagBuffer (0x55D-0x572). Only the first match is called: `call dword ptr es:[di+4]` with DX:AX = section length, DS = SS, the file positioned at the section data (0x574-0x57B). Unknown tags are skipped. Examples: GAL.RKO 0x1DD2, L2.RKO's L2LH/L2MH/L2MP/L2BO tables. Near."
+        },
+        {
+          "offset": "0x58D",
+          "name": "ParseIFF",
+          "kind": "entry",
+          "comment": "ParseIFF: LOAD.RKO export - open a FORM file and call a handler per section.\nIn: DX:SI -> path; ES:DI -> handler table (8-byte records: tag stored byte-reversed as a little-endian dword, then a far handler pointer; ended by a zero tag) | Out: CF set only if the file cannot be opened; CF clear otherwise (also when the file is not a FORM - a message is printed instead); all other registers preserved (0x593-0x59C / 0x613-0x61C) | Destroys: nothing besides CF\nDetails: DS = SS, IFFHandlerTablePtr = ES:DI (0x59D-0x5A5); a local dword position counter = 0; OpenFile (GSCM files are parsed decompressed). IFFReadTag + IFFReadLengthBE (0x5C1-0x5D3); if the tag is \"FORM\" (word compares 4F46h/4D52h, 0x5D6-0x5E6) ParseIFFSections(position, form length) (0x5E8-0x5F4); else PrintF(szUnknownChunkHeader, the 4 tag bytes) (0x5F9-0x609). CloseFile in both cases (0x60F); on the open-failure path CloseFile is also called, on whatever file was current (0x622). Handlers run with DX:AX = section length and may use ReadBytes/MoveFPtr. Far."
+        },
+        {
+          "offset": "0x653",
+          "name": "ParseIFFSections",
+          "kind": "entry",
+          "comment": "ParseIFFSections: walk the sections of a FORM body (flat, not recursive).\nIn: stack: [bp+4] position counter dword (low, high), [bp+8] FORM length dword (low, high); `ret 8` | Out: none | Destroys: AX, BX, CX, DX, SI, ES, DI (+ handlers)\nDetails: reads the FORM type tag (e.g. L2LV; it is not checked) and subtracts 4 (0x659-0x665). While the remaining length != 0 (0x669): IFFReadTag, IFFReadLengthBE into a local, remaining -= 8, IFFDispatchSection(length), IFFSkipSection (seek to the section end), remaining -= length, stop on borrow (0x671-0x6B0). Near."
+        },
+        {
+          "offset": "0x6BA",
+          "name": "UnreferencedRets",
+          "kind": "entry",
+          "comment": "Three lone RET (C3) bytes between ParseIFFSections' `ret 8` (0x6B7) and GscmReadBytes (0x6BD). No call, jump or relocation targets 0x6BA-0x6BC; they decode as code and are not referenced as data, so most likely dead stub routines left in the source."
+        },
+        {
+          "offset": "0x6BB",
+          "name": "UnreferencedRet2",
+          "kind": "entry",
+          "comment": "Second of the three unreferenced RETs at 0x6BA-0x6BC (see UnreferencedRets)."
+        },
+        {
+          "offset": "0x6BC",
+          "name": "UnreferencedRet3",
+          "kind": "entry",
+          "comment": "Third of the three unreferenced RETs at 0x6BA-0x6BC (see UnreferencedRets)."
+        },
+        {
+          "offset": "0x6BD",
+          "name": "GscmReadBytes",
+          "kind": "jump",
+          "comment": "GscmReadBytes: ReadBytes for a GSCM stream - deliver decompressed bytes.\nIn: DX:AX = count, ES:DI -> destination | Out: CF clear; GscmPosition advanced; ES:DI -> past the data (normalised) | Destroys: AX, BX, CX, DX, SI, DI, ES (DS preserved)\nDetails: reached by `jmp` from ReadBytes (0x269); DS = SS. Stores the count and destination (0x6C0-0x6CB); a zero count returns at once. If GscmBufferAvail = 0, GscmLoadChunk (0x6D6-0x6DD). While the request exceeds the buffered bytes: copy all of them, renormalise the destination (segment += offset >> 4, offset &= 0Fh), GscmPosition += copied, load the next chunk (0x6F0-0x736). Then copy the rest and advance GscmBufferReadPtr/GscmPosition, lower GscmBufferAvail (0x738-0x759). Far exit (RETF). The error exit at 0x760 (`pop ds; stc; retf`) is also jumped to from inside GscmLoadChunk, a near subroutine: on a raw read failure there its near return address is popped as DS and the RETF uses the wrong words - a crash path (original bug) that only a truncated or corrupt GSCM file can reach."
+        },
+        {
+          "offset": "0x763",
+          "name": "GscmLoadChunk",
+          "kind": "entry",
+          "comment": "GscmLoadChunk: read one GSCM chunk and expand it into GscmOutputBuffer.\nIn: DS = SS (LOAD's shared chunk) | Out: GscmBufferAvail = expanded length, GscmBufferReadPtr = 12BAh (GscmOutputBuffer); on a read failure jumps to GscmReadBytes' error exit (see there) | Destroys: AX, BX, CX, DX, SI, DI, ES\nDetails: ReadBytesPlain reads the chunk fields: 1 flag byte to GscmChunkFlag (never tested afterwards), word symbol count N, N bytes each of symbol list / values A / values B, word data length, the data into GscmInputBuffer (0x763-0x7DC). With N = 0 the data is copied literally (0x83E-0x849). Otherwise each data byte is expanded with an explicit stack instead of a dictionary: `std; repne scasb` backwards over the symbol list tests whether the byte is a symbol (0x813-0x823); if so its index is pushed and expansion descends into values A (0x825-0x82C), later popping into values B (0x82E-0x835); a non-symbol byte is emitted and counted (0x837-0x83C). The search limit shrinks with the descent: after a match at index i, `mov bx,cx` (0x821) leaves BX = i, so the expansion of symbol i only searches symbols 0..i-1, and the backward scan picks the highest matching index - i.e. symbol i means the dictionary as it stood when entry i was defined, the sequential-patch model gscm.js implements. Near; called by GscmReadBytes and GscmSeek."
+        },
+        {
+          "offset": "0x852",
+          "name": "GscmSeek",
+          "kind": "jump",
+          "comment": "GscmSeek: MoveFPtr for a GSCM stream - forward-only logical seek.\nIn: DX:CX = target logical position | Out: CF set if the target is before GscmPosition (no rewind possible), else CF clear | Destroys: AX, BX, CX, DX, SI, DI, ES (DS preserved)\nDetails: reached by `jmp` from MoveFPtr (0x222); DS = SS. Delta = target - GscmPosition, negative -> CF (0x855-0x85D). Skips whole buffered chunks, loading the next each time (0x877-0x89F), then advances inside the current chunk (0x8A1-0x8B0). Far exit (RETF)."
+        }
+      ],
+      "data": [
+        {
+          "offset": "0x635",
+          "type": "string",
+          "length": 30,
+          "name": "szUnknownChunkHeader",
+          "comment": "PrintF format used by ParseIFF when the first 4 bytes are not \"FORM\": `mov si,635h` at 0x5FA with DS=CS (0x605-0x607), the two tag words at shared 0x794/0x796 pushed as the %c%c%c%c arguments. NUL-terminated; ParseIFFSections starts at 0x653 right after."
+        }
+      ],
+      "comments": [
+        {
+          "offset": "0xAC",
+          "text": "This CALLF's offset 0x21A is MoveFPtr's own module offset; the segment word is patched by simple-reloc mode 2, i.e. this is a far call back into this module (seek to 0 after a failed GSCM probe)."
+        }
+      ],
+      "structRefs": [
+        {
+          "from": "0x1A",
+          "to": "0x22",
+          "reg": "di",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x13F",
+          "to": "0x13F",
+          "reg": "di",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x160",
+          "to": "0x167",
+          "reg": "di",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x199",
+          "to": "0x1E8",
+          "reg": "di",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x2A5",
+          "to": "0x2B5",
+          "reg": "bp",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x323",
+          "to": "0x33A",
+          "reg": "bp",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x358",
+          "to": "0x358",
+          "reg": "bp",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x376",
+          "to": "0x387",
+          "reg": "bp",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x467",
+          "to": "0x46D",
+          "reg": "bp",
+          "struct": "FileCacheSlot"
+        },
+        {
+          "from": "0x4D7",
+          "to": "0x4D7",
+          "reg": "bp",
+          "struct": "IFFPtrArgs"
+        },
+        {
+          "from": "0x4DA",
+          "to": "0x4DD",
+          "reg": "di",
+          "struct": "IFFDword"
+        },
+        {
+          "from": "0x4EC",
+          "to": "0x50F",
+          "reg": "bp",
+          "struct": "IFFPtrArgs"
+        },
+        {
+          "from": "0x4FD",
+          "to": "0x515",
+          "reg": "di",
+          "struct": "IFFDword"
+        },
+        {
+          "from": "0x526",
+          "to": "0x529",
+          "reg": "bp",
+          "struct": "IFFPtrArgs"
+        },
+        {
+          "from": "0x52C",
+          "to": "0x531",
+          "reg": "di",
+          "struct": "IFFDword"
+        },
+        {
+          "from": "0x52F",
+          "to": "0x53A",
+          "reg": "si",
+          "struct": "IFFDword"
+        },
+        {
+          "from": "0x554",
+          "to": "0x57B",
+          "reg": "di",
+          "struct": "IFFHandlerEntry"
+        },
+        {
+          "from": "0x574",
+          "to": "0x577",
+          "reg": "bp",
+          "struct": "IFFDispatchArgs"
+        },
+        {
+          "from": "0x659",
+          "to": "0x6B0",
+          "reg": "bp",
+          "struct": "IFFSectionsArgs"
+        }
+      ]
+    },
+    "shared": {
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "records",
+          "name": "FileCacheSlots",
+          "comment": "100 FileCacheSlot records (structs.kernel.json; fields written inline so the name renders as a string) x 19 bytes: name[13] (the basename as first opened, NUL-terminated, case kept; DOS 8.3 + NUL), AllocMem handle at +0Dh (0 = free; always an EMS handle, CacheOneFile allocates with BX=8), file size dword at +0Fh (high word) / +11h (low word). Bounds: FindCachedFileByBasename/FreeCache/FreeFile loop `mov cx,64h` with `add di/bp,13h`, base `mov di/bp,0` + reloc mode 1 (0x10A, 0x15A, 0x320, 0x350); FreeCache zero-fills exactly 76Ch = 100*19 bytes (0x33F-0x349). Written by CacheOneFile (0x199-0x1E3), read by OpenFile (0x1A-0x22). Shipped bytes: every name is the placeholder \"********.***\" + NUL with handle 0 (empty).",
+          "count": 100,
+          "fields": [
+            {
+              "name": "fileName",
+              "type": "string",
+              "size": 13
+            },
+            {
+              "name": "memHandle",
+              "type": "word"
+            },
+            {
+              "name": "sizeHigh",
+              "type": "word"
+            },
+            {
+              "name": "sizeLow",
+              "type": "word"
+            }
+          ]
+        },
+        {
+          "offset": "0x76C",
+          "type": "words",
+          "count": 2,
+          "name": "CurFileSize",
+          "comment": "Current file's logical size, high word at 0x76C, low at 0x76E: set from the cache slot (OpenFile 0x2A/0x2F), from DOS seek-to-end DX:AX (0xED/0xF2, 0x1A1/0x1A6) or, for GSCM files, from the header's decompressed size (0x6B-0x78); OpenFile returns it in DX:AX (0xB7/0xBC); BulkReadIntoCacheBuffer reads it as the read length (0x3F5/0x3FA)."
+        },
+        {
+          "offset": "0x770",
+          "type": "words",
+          "count": 1,
+          "name": "UnusedState0770",
+          "comment": "Between CurFileSize (0x76C-0x76F) and CurFileMode (0x772). No LOAD instruction addresses shared 0x770/0x771 (every shared operand carries a mode-1 relocation and none resolves here), FreeCache's zero-fill stops at 0x76B, and LOAD exports no data, so no other module can reach it. Unused word of the current-file state block."
+        },
+        {
+          "offset": "0x772",
+          "type": "bytes",
+          "length": 1,
+          "name": "CurFileMode",
+          "comment": "FFh = served from cache (OpenFile 0x43), 0Fh = real DOS handle (0xFB), 0 = closed (CloseFile 0x210). Tested by CloseFile 0x1FB, MoveFPtr 0x225, ReadBytesPlain 0x26C."
+        },
+        {
+          "offset": "0x773",
+          "type": "words",
+          "count": 1,
+          "name": "CurFileHandle",
+          "comment": "AllocMem handle of the cached buffer (OpenFile 0x26) or DOS file handle (0xF7); used as BX by CloseFile 0x203, MoveFPtr 0x24D, ReadBytesPlain 0x2B0/0x2ED."
+        },
+        {
+          "offset": "0x775",
+          "type": "words",
+          "count": 2,
+          "name": "CurFilePos",
+          "comment": "Cached-file read position, high word 0x775, low 0x777: zeroed by OpenFile 0x5/0x9, set by MoveFPtr 0x23F/0x244, advanced by ReadBytesPlain 0x2DE/0x2E2."
+        },
+        {
+          "offset": "0x779",
+          "type": "words",
+          "count": 1,
+          "name": "CurBasenamePtr",
+          "comment": "Offset of the path's basename, stored by FindCachedFileByBasename at 0x134, read by CacheOneFile at 0x1D6 to copy the name into the slot."
+        },
+        {
+          "offset": "0x77B",
+          "type": "words",
+          "count": 1,
+          "name": "CurCacheSlotPtr",
+          "comment": "Offset of the matched cache slot, stored by OpenFile at 0x3E; never read. LOAD has only code exports, so no other module can address its shared chunk: write-only."
+        },
+        {
+          "offset": "0x77D",
+          "type": "records",
+          "name": "CopyRequestRecord",
+          "comment": "Slot-shaped (19-byte) parameter block for CopyFromCacheBuffer: ReadBytesPlain sets `mov bp,77Dh` (0x2A5) and writes length hi/lo to [bp+0Fh]/[bp+11h] and the memory handle to [bp+0Dh]; CopyFromCacheBuffer reads those three fields (0x467-0x46D). The first 13 bytes (name field position) are never touched; they ship as the same \"********.***\" placeholder as FileCacheSlots, i.e. this is a 101st slot outside the 100 the cache code scans (and FreeCache zero-fills). Ends at 0x790 where CurCachedSize begins.",
+          "count": 1,
+          "struct": "FileCacheSlot"
+        },
+        {
+          "offset": "0x790",
+          "type": "words",
+          "count": 2,
+          "name": "CurCachedSize",
+          "comment": "Physical size of the cached buffer, high 0x790 / low 0x792 (OpenFile 0x34/0x39 copies the slot's size); bound for MoveFPtr (0x22D/0x236) and ReadBytesPlain (0x282-0x2CA). Kept separate from CurFileSize because that one is replaced by the GSCM decompressed size."
+        },
+        {
+          "offset": "0x794",
+          "type": "bytes",
+          "length": 4,
+          "name": "IFFTagBuffer",
+          "comment": "4-byte IFF tag read by IFFReadTag (`mov di,794h`, 4 bytes, 0x4C9); compared to \"FORM\" (0x5D6/0x5D9), passed to PrintF (0x5FD/0x601), compared against handler-table tags in IFFDispatchSection (0x568/0x56E)."
+        },
+        {
+          "offset": "0x798",
+          "type": "words",
+          "count": 2,
+          "name": "IFFHandlerTablePtr",
+          "comment": "Far pointer (offset 0x798, segment 0x79A) to the caller's section-handler table: stored by ParseIFF from ES:DI (0x5A1/0x5A5), loaded with `les di` by IFFDispatchSection (0x550)."
+        },
+        {
+          "offset": "0x79C",
+          "type": "bytes",
+          "length": 8,
+          "name": "GscmHeaderBuffer",
+          "comment": "8-byte probe read by OpenFile (`mov di,79Ch; mov ax,8`, 0x4D-0x56): words at 0x79C/0x79E compared to \"GS\"/\"CM\" (0x59-0x69), decompressed-size dword at 0x7A0 (low) / 0x7A2 (high) copied to CurFileSize (0x6B-0x78)."
+        },
+        {
+          "offset": "0x7A4",
+          "type": "words",
+          "count": 2,
+          "name": "GscmPosition",
+          "comment": "Logical (decompressed) stream position, low 0x7A4 / high 0x7A6: zeroed by OpenFile (0x83/0x8A), advanced by GscmReadBytes (0x72A/0x74D) and GscmSeek (0x893/0x8AC), subtracted from the seek target in GscmSeek (0x855/0x859)."
+        },
+        {
+          "offset": "0x7A8",
+          "type": "words",
+          "count": 2,
+          "name": "GscmBytesRemaining",
+          "comment": "Bytes still to deliver/skip, low 0x7A8 / high 0x7AA, set from DX:AX by GscmReadBytes (0x6C0/0x6C3) or from the seek delta by GscmSeek (0x85F/0x863)."
+        },
+        {
+          "offset": "0x7AC",
+          "type": "words",
+          "count": 1,
+          "name": "GscmBufferAvail",
+          "comment": "Bytes left in GscmOutputBuffer: zeroed by OpenFile 0x91 and GscmLoadChunk 0x7EB, incremented per emitted byte (0x838) or set to the literal-chunk length (0x842), consumed by GscmReadBytes/GscmSeek."
+        },
+        {
+          "offset": "0x7AE",
+          "type": "words",
+          "count": 2,
+          "name": "GscmDestPtr",
+          "comment": "Far destination pointer (offset 0x7AE, segment 0x7B0) for GscmReadBytes: stored from ES:DI at 0x6C7/0x6CB, `les di` at 0x704/0x740, renormalized at 0x71F/0x723. Also zeroed (offset word) by OpenFile 0x98."
+        },
+        {
+          "offset": "0x7B2",
+          "type": "words",
+          "count": 1,
+          "name": "GscmBufferReadPtr",
+          "comment": "Read offset into GscmOutputBuffer: set to 12BAh (reloc mode 1) at 0x84B-0x84E after each chunk load, advanced at 0x746/0x8A4, used as SI at 0x6FC/0x738."
+        },
+        {
+          "offset": "0x7B4",
+          "type": "bytes",
+          "length": 1,
+          "name": "GscmChunkFlag",
+          "comment": "First byte of each chunk (gscm.js's last-chunk flag), read by GscmLoadChunk (`mov di,7B4h; mov ax,1`, 0x767-0x770) and never tested afterwards."
+        },
+        {
+          "offset": "0x7B5",
+          "type": "bytes",
+          "length": 1,
+          "name": "GscmActive",
+          "comment": "FFh when the open file is GSCM-compressed (OpenFile 0x7D), 0 otherwise (0xA2/0xB1); MoveFPtr (0x21A) and ReadBytes (0x261) divert to GscmSeek/GscmReadBytes when FFh."
+        },
+        {
+          "offset": "0x7B6",
+          "type": "words",
+          "count": 1,
+          "name": "GscmSymbolCount",
+          "comment": "Chunk symbol count N, read by GscmLoadChunk (`mov di,7B6h; mov ax,2`, 0x779-0x782); used as the read length of the three tables (0x78E/0x7A0/0x7B2) and as the `repne scasb` count (0x807/0x7F8)."
+        },
+        {
+          "offset": "0x7B8",
+          "type": "words",
+          "count": 1,
+          "name": "GscmDataLength",
+          "comment": "Chunk compressed-data length, read at 0x7C1-0x7CA; read length for GscmInputBuffer (0x7D6), loop count (0x7F3) and literal-copy length (0x83E)."
+        },
+        {
+          "offset": "0x7BA",
+          "type": "bytes",
+          "length": 256,
+          "name": "GscmSymbolList",
+          "comment": "Chunk symbol list (N bytes, N < 256 as a word but the next table starts 256 bytes on): read via `mov di,7BAh` (0x78B); searched backwards by `repne scasb` from 0x7B9+N (0x817-0x81C)."
+        },
+        {
+          "offset": "0x8BA",
+          "type": "bytes",
+          "length": 256,
+          "name": "GscmValuesA",
+          "comment": "Chunk values A, read via `mov di,8BAh` (0x79D); indexed `mov al,[bx+8BAh]` (0x828) when descending into a symbol's first half."
+        },
+        {
+          "offset": "0x9BA",
+          "type": "bytes",
+          "length": 256,
+          "name": "GscmValuesB",
+          "comment": "Chunk values B, read via `mov di,9BAh` (0x7AF); indexed `mov al,[bx+9BAh]` (0x831) for a symbol's second half."
+        },
+        {
+          "offset": "0xABA",
+          "type": "bytes",
+          "length": 2048,
+          "name": "GscmInputBuffer",
+          "comment": "Compressed chunk data, read via `mov di,0ABAh` with length GscmDataLength (0x7D3-0x7DC), scanned from `mov si,0ABAh` (0x800/0x846). 2048 bytes up to GscmOutputBuffer; no bound check in code, but the largest chunk data length in all 163 shipped GSCM files is exactly 2048."
+        },
+        {
+          "offset": "0x12BA",
+          "type": "bytes",
+          "length": 2048,
+          "name": "GscmOutputBuffer",
+          "comment": "Decompressed chunk, written via `mov di,12BAh` (0x7E8) and read through GscmBufferReadPtr. Runs to the end of the 6842-byte chunk; the largest expanded chunk in all 163 shipped GSCM files is exactly 2048 bytes."
+        }
+      ]
+    }
+  }
+}

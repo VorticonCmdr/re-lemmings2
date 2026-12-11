@@ -1,0 +1,44 @@
+{
+  "module": "AUTORUN",
+  "file": "AUTORUN.RKO",
+  "sections": {
+    "code": {
+      "source": {
+        "program": "AUTORUN_RKO_code.bin",
+        "projectPath": "/AUTORUN_RKO_code.bin",
+        "language": "x86:LE:16:Real Mode",
+        "imageBase": "0000:0000",
+        "baseLinear": 0,
+        "fileBase": 0,
+        "offsetFormula": "offset = linear(address) - baseLinear, linear = segment*16 + offset; baseLinear chosen so that offset = (file offset backing the address) - fileBase",
+        "offsetCheck": {"fileBackedAddressesChecked":21,"mismatches":0},
+        "skippedNonLoaded": 0,
+        "memoryBlocks": [{"name":"ram","start":"0000:0000","loaded":true,"startOffset":0,"size":664,"initialized":true,"fileOffset":0}],
+        "exportDate": "2026-12-10T20:22:42.174262Z",
+        "exportedBy": "tools/ghidra/ExportAnnotations.java"
+      },
+      "functions": [
+        {"offset":0,"name":"AutoRun","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[0,34]],"bodySize":34,"bytes":"1eb802008ed8e82700e848009a000000"},
+        {"offset":34,"name":"AutoClose","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[34,12]],"bodySize":12,"bytes":"1eb802008ed8e81100e84e001fcbb40f"},
+        {"offset":48,"name":"SaveVideoModeAndPage","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[48,1]],"bodySize":1,"bytes":"b40fcd10a20000883e0100c3bac003b0"},
+        {"offset":60,"name":"RestoreVideoModeAndPage","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[60,24]],"bodySize":24,"bytes":"bac003b033ee32c0ee32e4a00000cd10"},
+        {"offset":84,"name":"SaveInterruptVectors","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[84,1]],"bodySize":1,"bytes":"b80835cd218c060400891e0200b80935"},
+        {"offset":124,"name":"RestoreInterruptVectors","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[124,41]],"bodySize":41,"bytes":"1ec5160200b80825cd211f1ec5160600"},
+        {"offset":165,"name":"ErrorHandler","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[165,111]],"bodySize":111,"bytes":"508bec55b802008ed8e8cbffe888ff8c"}
+      ],
+      "labels": [],
+      "comments": [
+        {"offset":0,"type":"plate","text":"AUTORUN.RKO export (offset 0, module-relative). Called once at game boot (per L2.EXE's hardcoded \"autorun.rko\" default bind, before BOOT.RKB runs).\n\nSnapshots the pre-game environment for later restoration: current video mode+page (via SaveVideoModeAndPage), the original INT 08h/09h/33h vectors (via SaveInterruptVectors, saved so the game's own custom timer/keyboard/mouse handlers - see L2.RKO's SetKInterrupt/ReSetKInterrupt - can be un-hooked cleanly on exit), and a free-memory baseline (calls the imported GetFreeMem, stashes AX/DX/BX/CX at local offsets 0xe/0x10/0x12/0x14 - later diffed by ErrorHandler to report memory consumed)."},
+        {"offset":34,"type":"plate","text":"AUTORUN.RKO export (offset 0x22, module-relative). The AutoRun/AutoClose pair is a clean snapshot/restore: undoes exactly what AutoRun's SaveVideoModeAndPage/SaveInterruptVectors captured, via RestoreVideoModeAndPage + RestoreInterruptVectors."},
+        {"offset":165,"type":"plate","text":"AUTORUN.RKO export (offset 0xa5=165, module-relative). The kernel's top-level error handler (per L2.EXE's own \"KernelError\"/DOSError call chains reaching here through the imported/global-symbol mechanism).\n\nAlgorithm: restore the pre-game environment (RestoreInterruptVectors, RestoreVideoModeAndPage - same routines AutoClose uses, so an error mid-game still leaves DOS in a clean state), redirect char output (imported RedirectCharOutput), print \"Lemmings 2 (c)1992 DMA Design\\nError Handler : Error Number %0x \\n\" (embedded string at code offset 0x1a6) with the caller's error-code argument via the imported PrintF, call GetFreeMem again and diff both value pairs against AutoRun's startup snapshot (local offsets 0xe/0x10 and 0x12/0x14) to compute bytes consumed since boot, then print \"%ld bytes Main memory used\\n%ld bytes Expanded memory used\\n...\" (embedded string at code offset 0x1e9) with those deltas via a second PrintF call. Continues beyond what's disassembled this pass (further imports referenced by the relocation table: MEMError, DOSError, another PrintF, KernelError - presumably per-subsystem error-code formatting before final termination)."}
+      ],
+      "data": [
+        {"offset":46,"length":2,"dataType":"undefined2","bytes":"1fcb"},
+        {"offset":48,"length":2,"dataType":"undefined2","label":"SaveVideoModeAndPage","bytes":"b40f"},
+        {"offset":50,"length":2,"dataType":"undefined2","bytes":"cd10"},
+        {"offset":52,"length":2,"dataType":"undefined2","bytes":"a200"}
+      ],
+      "outsideBlocks": []
+    }
+  }
+}

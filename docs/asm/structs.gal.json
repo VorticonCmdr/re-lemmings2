@@ -1,0 +1,1629 @@
+{
+  "comment": "Structures of GAL.RKO, TEXT.RKO and BOBS256.RKO (Phase C). Format: docs/asm/README.md. Evidence offsets are module code offsets unless stated otherwise.",
+  "structs": {
+    "GalProcess": {
+      "size": "0x32",
+      "comment": "One .GAL script process (GAL shared ProcessArray, 32 records; BP while a script runs). ProcessBobArrayEntries steps add bp,32h (0x487); process i drives GalBob i.",
+      "fields": [
+        {
+          "name": "id",
+          "offset": "0x00",
+          "type": "byte",
+          "comment": "record index, written by GalOpF_Spawn (0x88D); the scheduler walks while non-zero (0x48F)"
+        },
+        {
+          "name": "cursor",
+          "offset": "0x01",
+          "type": "word",
+          "comment": "script cursor in the script buffer segment (0x604); +3 after every opcode (0x453)"
+        },
+        {
+          "name": "slot0",
+          "offset": "0x03",
+          "type": "word",
+          "comment": "slot registers 0-15 are addressed as [bp+di+3] with di = 2*r"
+        },
+        {
+          "name": "slot1",
+          "offset": "0x05",
+          "type": "word"
+        },
+        {
+          "name": "slot2",
+          "offset": "0x07",
+          "type": "word"
+        },
+        {
+          "name": "slot3",
+          "offset": "0x09",
+          "type": "word"
+        },
+        {
+          "name": "slot4",
+          "offset": "0x0B",
+          "type": "word"
+        },
+        {
+          "name": "slot5",
+          "offset": "0x0D",
+          "type": "word"
+        },
+        {
+          "name": "slot6",
+          "offset": "0x0F",
+          "type": "word"
+        },
+        {
+          "name": "slot7",
+          "offset": "0x11",
+          "type": "word"
+        },
+        {
+          "name": "slot8",
+          "offset": "0x13",
+          "type": "word"
+        },
+        {
+          "name": "slot9",
+          "offset": "0x15",
+          "type": "word"
+        },
+        {
+          "name": "slot10",
+          "offset": "0x17",
+          "type": "word"
+        },
+        {
+          "name": "slot11",
+          "offset": "0x19",
+          "type": "word"
+        },
+        {
+          "name": "slot12",
+          "offset": "0x1B",
+          "type": "word"
+        },
+        {
+          "name": "slot13",
+          "offset": "0x1D",
+          "type": "word"
+        },
+        {
+          "name": "slot14",
+          "offset": "0x1F",
+          "type": "word",
+          "comment": "BOB x, copied to GalBob.x each instruction (SyncProcessPositionToBob 0x4F1)"
+        },
+        {
+          "name": "slot15",
+          "offset": "0x21",
+          "type": "word",
+          "comment": "BOB y (0x4F4)"
+        },
+        {
+          "name": "cmpResult",
+          "offset": "0x23",
+          "type": "byte",
+          "comment": "0 equal, 1 less, 2 greater (GalOp_CmpReg/CmpImm)"
+        },
+        {
+          "name": "state",
+          "offset": "0x24",
+          "type": "byte",
+          "comment": "0 free, 1 sleeping, 2 suspended, 4 running (0x442, 0x496, 0xCA9, 0xF62)"
+        },
+        {
+          "name": "sleep",
+          "offset": "0x25",
+          "type": "word",
+          "comment": "passes left while sleeping (AdvanceBobEntryTimer 0x4A8)"
+        },
+        {
+          "name": "callStack",
+          "offset": "0x27",
+          "type": "bytes",
+          "size": 10,
+          "comment": "5 return words, 0 = free (GalOpF_Call 0x824, GalOpFFFFF_Return 0xF75)"
+        }
+      ]
+    },
+    "GalBob": {
+      "size": "0x10",
+      "comment": "One GAL BOB (GAL shared BobArray, 32 entries; entry i belongs to process i; CurrentBobEntryPtr [8C4h] steps 10h with the process, 0x48A). Usually in DI or SI.",
+      "fields": [
+        {
+          "name": "owner",
+          "offset": "0x00",
+          "type": "byte",
+          "comment": "process id (GalOpF_SetDrawPriority 0x8F0)"
+        },
+        {
+          "name": "visible",
+          "offset": "0x01",
+          "type": "byte",
+          "comment": "0 hidden, 1 animated, 2 frozen (RenderFrame 0x156B, 0xFC5-0xFE7)"
+        },
+        {
+          "name": "kind",
+          "offset": "0x02",
+          "type": "byte",
+          "comment": "0 sprite, 1 text, 2 none, 3 palette fade (DrawBobEntry 0x159E)"
+        },
+        {
+          "name": "x",
+          "offset": "0x03",
+          "type": "word",
+          "comment": "type 3: target L2PI palette index"
+        },
+        {
+          "name": "y",
+          "offset": "0x05",
+          "type": "word",
+          "comment": "type 3: two fade bytes 40h/20h; entry 0's high byte (0x647) is the palette colour count"
+        },
+        {
+          "name": "drawMode",
+          "offset": "0x07",
+          "type": "byte",
+          "comment": "0-3 (DrawBobSprite 0x165D, DrawBobText 0x16DC)"
+        },
+        {
+          "name": "frame",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "type 0: pointer into the animation's frame list (0 = restart); type 1: L2TI text index"
+        },
+        {
+          "name": "count",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "type 0: frames left; type 1: pointer to the owner's slot array (BOBFontDraw '%' arguments)"
+        },
+        {
+          "name": "anim",
+          "offset": "0x0C",
+          "type": "byte",
+          "comment": "L2SI animation index"
+        },
+        {
+          "name": "rowCopyAlt",
+          "offset": "0x0D",
+          "type": "byte",
+          "comment": "colour offset copied to BobDrawParams.colourAdd (0x169D)"
+        },
+        {
+          "name": "spare",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "zeroed by the show opcodes; no reader"
+        }
+      ]
+    },
+    "GalInstr": {
+      "size": "0x03",
+      "comment": "One 3-byte .GAL instruction in the script buffer (ES), as the extended opcode handlers address it after `sub si,2` (SI = instruction start). Primary opcodes read bytes 1-2 as one little-endian operand word (es:[si] with SI = start+1).",
+      "fields": [
+        {
+          "name": "op",
+          "offset": "0x00",
+          "type": "byte",
+          "comment": "(op<<4)|r; 0FFh for the extended tables"
+        },
+        {
+          "name": "op2",
+          "offset": "0x01",
+          "type": "byte",
+          "comment": "0FFh opcodes: (sub-op<<4)|a - next table level in the high nibble, register a in the low nibble; primary opcodes: operand low byte"
+        },
+        {
+          "name": "operand",
+          "offset": "0x02",
+          "type": "byte",
+          "comment": "0FFh opcodes: operand byte (c<<4|b for the ALU ops, an immediate for the 0FFh 0Fxh ops); primary opcodes: operand high byte"
+        }
+      ]
+    },
+    "BobSystem": {
+      "size": "0x120",
+      "comment": "BOBS256 system record (BX in every BOBS256 export; GAL shared 0x958). BOBInit lays the four handle pools out right after it (SI+120h, 0x3A). Most fields from +1Ah are scratch for the draw, font and line routines.",
+      "fields": [
+        {
+          "name": "bitmapPool",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "BobBitmap records, 12h bytes (BOBInit 0x3E)"
+        },
+        {
+          "name": "worldPool",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "BobWorld records, 12h bytes (0x43)"
+        },
+        {
+          "name": "routinePool",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "BobRoutine records, 0Ch bytes (0x48)"
+        },
+        {
+          "name": "fontPool",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "BobFont records, 2Eh bytes (0x4D)"
+        },
+        {
+          "name": "bitmapCount",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "handles handed out per pool (zeroed by BOBInit)"
+        },
+        {
+          "name": "worldCount",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "routineCount",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "fontCount",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "bitmapMax",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "pool sizes: BOBInit AX/BX/CX/DX"
+        },
+        {
+          "name": "worldMax",
+          "offset": "0x14",
+          "type": "word"
+        },
+        {
+          "name": "routineMax",
+          "offset": "0x16",
+          "type": "word"
+        },
+        {
+          "name": "fontMax",
+          "offset": "0x18",
+          "type": "word"
+        },
+        {
+          "name": "drawX",
+          "offset": "0x1A",
+          "type": "word",
+          "comment": "draw x/y relative to the target bitmap (ComputeDestPlanarAddress 0x512)"
+        },
+        {
+          "name": "drawY",
+          "offset": "0x1C",
+          "type": "word"
+        },
+        {
+          "name": "drawW",
+          "offset": "0x1E",
+          "type": "word",
+          "comment": "+1Eh..+2Fh: copy of the BobDrawParams (SnapshotDrawRect 0x422); width, clipped"
+        },
+        {
+          "name": "drawH",
+          "offset": "0x20",
+          "type": "word",
+          "comment": "height, clipped"
+        },
+        {
+          "name": "drawP04",
+          "offset": "0x22",
+          "type": "word",
+          "comment": "BobDrawParams +4, not read"
+        },
+        {
+          "name": "srcPitch",
+          "offset": "0x24",
+          "type": "word",
+          "comment": "source bytes per row; BOBBitmapCopy: source pitch"
+        },
+        {
+          "name": "srcPlaneSize",
+          "offset": "0x26",
+          "type": "word",
+          "comment": "source bytes per plane; BOBBitmapCopy: source pitch*height"
+        },
+        {
+          "name": "srcOff",
+          "offset": "0x28",
+          "type": "word",
+          "comment": "source far pointer; BOBLineDraw: destination base offset"
+        },
+        {
+          "name": "srcSeg",
+          "offset": "0x2A",
+          "type": "word"
+        },
+        {
+          "name": "colourAdd",
+          "offset": "0x2C",
+          "type": "word",
+          "comment": "sprite path: non-zero selects SpriteRowCopyRoutineAlt, which adds its low byte to every pixel; BOBBitmapCopy: destination offset"
+        },
+        {
+          "name": "isSprite",
+          "offset": "0x2E",
+          "type": "word",
+          "comment": "non-zero = source is an L2SS RLE sprite (BlitPlanarRect 0x564); BOBBitmapCopy: destination segment"
+        },
+        {
+          "name": "clipTop",
+          "offset": "0x3A",
+          "type": "word",
+          "comment": "rows clipped off the top (SnapshotDrawRect)"
+        },
+        {
+          "name": "clipLeft",
+          "offset": "0x3C",
+          "type": "word",
+          "comment": "pixels clipped off the left"
+        },
+        {
+          "name": "dstPitch",
+          "offset": "0x3E",
+          "type": "word",
+          "comment": "destination bitmap bytes per row (negated for a bottom-up draw)"
+        },
+        {
+          "name": "phase",
+          "offset": "0x40",
+          "type": "word",
+          "comment": "(x - bitmap origin) & 3; BOBLineDraw polyline: colour byte; BOBBitmapCopy: destination pitch*height"
+        },
+        {
+          "name": "dstOff",
+          "offset": "0x42",
+          "type": "word",
+          "comment": "destination VRAM address (draw page)"
+        },
+        {
+          "name": "dstSeg",
+          "offset": "0x44",
+          "type": "word"
+        },
+        {
+          "name": "drawFlags",
+          "offset": "0x46",
+          "type": "word",
+          "comment": "BOBDraw BP: bit0 clip, bit1 draw upside down"
+        },
+        {
+          "name": "clippedLeft",
+          "offset": "0x4A",
+          "type": "byte",
+          "comment": "0FFh when clipped on the left"
+        },
+        {
+          "name": "clippedRight",
+          "offset": "0x4B",
+          "type": "byte",
+          "comment": "0FFh when clipped on the right"
+        },
+        {
+          "name": "cbDraw",
+          "offset": "0x4C",
+          "type": "far",
+          "comment": "BobRoutine callbacks copied by LoadRoutineCallbacks: draw (called last)"
+        },
+        {
+          "name": "cbClip",
+          "offset": "0x50",
+          "type": "far",
+          "comment": "clip (default DefaultRoutineClipCallback)"
+        },
+        {
+          "name": "cbAddress",
+          "offset": "0x54",
+          "type": "far",
+          "comment": "address (default DefaultRoutineAddressCallback)"
+        },
+        {
+          "name": "penX",
+          "offset": "0x58",
+          "type": "word",
+          "comment": "BOBFontDraw pen"
+        },
+        {
+          "name": "penY",
+          "offset": "0x5A",
+          "type": "word"
+        },
+        {
+          "name": "fontWorld",
+          "offset": "0x5C",
+          "type": "word",
+          "comment": "world handle being drawn into"
+        },
+        {
+          "name": "wrapX",
+          "offset": "0x5E",
+          "type": "word",
+          "comment": "world width - glyph width: pen x beyond it wraps"
+        },
+        {
+          "name": "marginX",
+          "offset": "0x60",
+          "type": "word",
+          "comment": "start x of every line"
+        },
+        {
+          "name": "glyphClipL",
+          "offset": "0x62",
+          "type": "word",
+          "comment": "world clip window copied at 0xD1C-0xD31 (BobWorld +6/+0Ah/+8/+0Ch)"
+        },
+        {
+          "name": "glyphClipR",
+          "offset": "0x64",
+          "type": "word"
+        },
+        {
+          "name": "glyphClipT",
+          "offset": "0x66",
+          "type": "word"
+        },
+        {
+          "name": "glyphClipB",
+          "offset": "0x68",
+          "type": "word"
+        },
+        {
+          "name": "glyphCutL",
+          "offset": "0x6A",
+          "type": "word",
+          "comment": "pixels of the glyph clipped on the left (ClipGlyphRect)"
+        },
+        {
+          "name": "glyphCutT",
+          "offset": "0x6C",
+          "type": "word",
+          "comment": "rows clipped on the top"
+        },
+        {
+          "name": "textColour",
+          "offset": "0x6E",
+          "type": "word",
+          "comment": "low byte = colour of 0 pixels, high byte = colour of set pixels (glyph types 1/0FFh)"
+        },
+        {
+          "name": "glyphPlane0",
+          "offset": "0x70",
+          "type": "word",
+          "comment": "glyph source per destination plane (SetupGlyphBlit)"
+        },
+        {
+          "name": "glyphPlane1",
+          "offset": "0x72",
+          "type": "word"
+        },
+        {
+          "name": "glyphPlane2",
+          "offset": "0x74",
+          "type": "word"
+        },
+        {
+          "name": "glyphPlane3",
+          "offset": "0x76",
+          "type": "word"
+        },
+        {
+          "name": "glyphBytes0",
+          "offset": "0x78",
+          "type": "word",
+          "comment": "bytes per row per destination plane"
+        },
+        {
+          "name": "glyphBytes1",
+          "offset": "0x7A",
+          "type": "word"
+        },
+        {
+          "name": "glyphBytes2",
+          "offset": "0x7C",
+          "type": "word"
+        },
+        {
+          "name": "glyphBytes3",
+          "offset": "0x7E",
+          "type": "word"
+        },
+        {
+          "name": "numMinStart",
+          "offset": "0x80",
+          "type": "word",
+          "comment": "'%' number output starts at min(this, first digit) ... (0xE9F)"
+        },
+        {
+          "name": "numMaxStart",
+          "offset": "0x82",
+          "type": "word",
+          "comment": "... but not before this (width digit)"
+        },
+        {
+          "name": "glyphRoutineArg",
+          "offset": "0x84",
+          "type": "word",
+          "comment": "BOBRoutine handle used by GlyphDrawRoutineOverride"
+        },
+        {
+          "name": "glyphRoutine",
+          "offset": "0x86",
+          "type": "word",
+          "comment": "near glyph routine called by DrawOneGlyph"
+        },
+        {
+          "name": "numBuf",
+          "offset": "0x88",
+          "type": "bytes",
+          "size": 10,
+          "comment": "'%' number digits, right-aligned, ending at +92h"
+        },
+        {
+          "name": "lineDX",
+          "offset": "0x92",
+          "type": "word",
+          "comment": "DrawLineBresenham: |major delta|"
+        },
+        {
+          "name": "lineDY",
+          "offset": "0x94",
+          "type": "word",
+          "comment": "|minor delta|"
+        },
+        {
+          "name": "lineK4",
+          "offset": "0x96",
+          "type": "word",
+          "comment": "4*minor"
+        },
+        {
+          "name": "lineD",
+          "offset": "0x98",
+          "type": "word",
+          "comment": "4*minor - 2*major"
+        },
+        {
+          "name": "lineE",
+          "offset": "0x9A",
+          "type": "word",
+          "comment": "running decision value"
+        },
+        {
+          "name": "lineX0",
+          "offset": "0x9C",
+          "type": "word",
+          "comment": "endpoint plotted from the start; also a polygon edge"
+        },
+        {
+          "name": "lineY0",
+          "offset": "0x9E",
+          "type": "word"
+        },
+        {
+          "name": "lineX1",
+          "offset": "0xA0",
+          "type": "word",
+          "comment": "endpoint plotted from the end (the line is drawn from both ends)"
+        },
+        {
+          "name": "lineY1",
+          "offset": "0xA2",
+          "type": "word"
+        },
+        {
+          "name": "lineSteps",
+          "offset": "0xA4",
+          "type": "word",
+          "comment": "(major-1)/4 double steps"
+        },
+        {
+          "name": "lineK2",
+          "offset": "0xA6",
+          "type": "word",
+          "comment": "2*minor"
+        },
+        {
+          "name": "lineMinorStep",
+          "offset": "0xA8",
+          "type": "word",
+          "comment": "+1/-1"
+        },
+        {
+          "name": "lineXDir",
+          "offset": "0xAA",
+          "type": "word"
+        },
+        {
+          "name": "lineYDir",
+          "offset": "0xAC",
+          "type": "word"
+        },
+        {
+          "name": "lineRest",
+          "offset": "0xAE",
+          "type": "byte",
+          "comment": "(major-1) & 3"
+        },
+        {
+          "name": "lineSwapXY",
+          "offset": "0xAF",
+          "type": "byte",
+          "comment": "0FFh = y-major (PlotLinePixel swaps x/y)"
+        },
+        {
+          "name": "clipX0",
+          "offset": "0xB2",
+          "type": "word",
+          "comment": "ClipLineToWorld working endpoints"
+        },
+        {
+          "name": "clipY0",
+          "offset": "0xB4",
+          "type": "word"
+        },
+        {
+          "name": "clipX1",
+          "offset": "0xB6",
+          "type": "word"
+        },
+        {
+          "name": "clipY1",
+          "offset": "0xB8",
+          "type": "word"
+        },
+        {
+          "name": "edgeParams",
+          "offset": "0xBA",
+          "type": "word",
+          "comment": "+0BAh..+0C3h: a BobLineParams block for each polyline/polygon edge (SI = BX+0BAh, 0x1E2C)"
+        },
+        {
+          "name": "edgeX0",
+          "offset": "0xBC",
+          "type": "word"
+        },
+        {
+          "name": "edgeY0",
+          "offset": "0xBE",
+          "type": "word"
+        },
+        {
+          "name": "edgeX1",
+          "offset": "0xC0",
+          "type": "word"
+        },
+        {
+          "name": "edgeY1",
+          "offset": "0xC2",
+          "type": "word"
+        },
+        {
+          "name": "spanTable",
+          "offset": "0xC4",
+          "type": "word",
+          "comment": "polygon span table (caller's DI): {left, right} per row"
+        },
+        {
+          "name": "polyMinY",
+          "offset": "0xC6",
+          "type": "word"
+        },
+        {
+          "name": "polyMaxY",
+          "offset": "0xC8",
+          "type": "word"
+        },
+        {
+          "name": "polyOriginX",
+          "offset": "0xCA",
+          "type": "word",
+          "comment": "added to every point (BobPolyParams +6/+8)"
+        },
+        {
+          "name": "polyOriginY",
+          "offset": "0xCC",
+          "type": "word"
+        },
+        {
+          "name": "spanWidth",
+          "offset": "0xCE",
+          "type": "word",
+          "comment": "bitmap width (InitSpanTable)"
+        },
+        {
+          "name": "fillColour",
+          "offset": "0xD0",
+          "type": "word",
+          "comment": "polygon colour (low byte used)"
+        },
+        {
+          "name": "polyHasEdge",
+          "offset": "0xD2",
+          "type": "word",
+          "comment": "set by TracePolygonEdgeToSpanTable; 0 = nothing to fill"
+        },
+        {
+          "name": "mapMaskAll",
+          "offset": "0xD4",
+          "type": "word",
+          "comment": "0F02h; +0D4h..+0DDh are written by BOBInit and at the end of BOBFontDraw, never read in BOBS256"
+        },
+        {
+          "name": "mapMask0",
+          "offset": "0xD6",
+          "type": "word",
+          "comment": "0102h"
+        },
+        {
+          "name": "mapMask1",
+          "offset": "0xD8",
+          "type": "word",
+          "comment": "0202h"
+        },
+        {
+          "name": "mapMask2",
+          "offset": "0xDA",
+          "type": "word",
+          "comment": "0402h"
+        },
+        {
+          "name": "mapMask3",
+          "offset": "0xDC",
+          "type": "word",
+          "comment": "0802h"
+        },
+        {
+          "name": "rasterOp",
+          "offset": "0xDE",
+          "type": "byte",
+          "comment": "GC Data Rotate value (BOBLineDraw BP & 1800h >> 8): 0 replace, 8 AND, 10h OR, 18h XOR"
+        },
+        {
+          "name": "handleList",
+          "offset": "0xE0",
+          "type": "bytes",
+          "size": 64,
+          "comment": "0-terminated handle list returned by the *Open exports in mode 1 (SI = BX+0E0h); no bound check"
+        }
+      ]
+    },
+    "BobBitmapSlot": {
+      "size": "0x12",
+      "comment": "BOBS256 bitmap pool record (SlotAddressFromIndex: [BobSystem.bitmapPool] + 12h*index), filled by CopyOpenParamsIntoSlot (0xE1).",
+      "fields": [
+        {
+          "name": "w",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "p04",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "open parameter +4, not read"
+        },
+        {
+          "name": "flags",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "bit0 = two pages (BOBBitmapSwap swaps them)"
+        },
+        {
+          "name": "showOff",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "page not drawn to"
+        },
+        {
+          "name": "showSeg",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "drawOff",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "page every draw writes: open address + pitch*height when two pages"
+        },
+        {
+          "name": "drawSeg",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "pitch",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "bytes per row (one plane)"
+        }
+      ]
+    },
+    "BobBitmapParams": {
+      "size": "0x10",
+      "comment": "BOBBitmapOpen parameter block (DS:SI; CopyOpenParamsIntoSlot 0xE7-0x11C).",
+      "fields": [
+        {
+          "name": "w",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "p04",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "flags",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "bit0 = second page at pixels + pitch*height"
+        },
+        {
+          "name": "pixels",
+          "offset": "0x08",
+          "type": "far"
+        },
+        {
+          "name": "pitch",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "galHandle",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "not read by BOBS256; GAL stores the returned handle here"
+        }
+      ]
+    },
+    "BobWorldSlot": {
+      "size": "0x12",
+      "comment": "BOBS256 world pool record ([BobSystem.worldPool] + 12h*index): a coordinate space with a bitmap placed in it. Filled by CopyWorldOpenParamsIntoSlot (0x198).",
+      "fields": [
+        {
+          "name": "w",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "bitmap",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "near pointer to the BobBitmap record"
+        },
+        {
+          "name": "bmpX",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "world position of bitmap pixel (0,0) and left/top clip edge"
+        },
+        {
+          "name": "bmpY",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "clipRight",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "min(bmpX + bitmap width, width)"
+        },
+        {
+          "name": "clipBottom",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "min(bmpY + bitmap height, height)"
+        },
+        {
+          "name": "p0A",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "open parameter +0Ah, not read"
+        },
+        {
+          "name": "p0C",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "open parameter +0Ch, not read"
+        }
+      ]
+    },
+    "BobWorldParams": {
+      "size": "0x10",
+      "comment": "BOBWorldOpen parameter block (DS:SI; CopyWorldOpenParamsIntoSlot 0x19D-0x1E0).",
+      "fields": [
+        {
+          "name": "w",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "bitmap",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "bitmap handle"
+        },
+        {
+          "name": "bmpX",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "bmpY",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "p0A",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "p0C",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "galHandle",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "not read by BOBS256; GAL stores the returned handle here"
+        }
+      ]
+    },
+    "BobRoutineSlot": {
+      "size": "0x0C",
+      "comment": "BOBS256 routine pool record ([BobSystem.routinePool] + 0Ch*index) and BOBRoutineOpen parameter block (same layout, CopyRoutineParamsWithDefaults 0x292): three far callbacks for BOBRoutineDraw.",
+      "fields": [
+        {
+          "name": "draw",
+          "offset": "0x00",
+          "type": "far",
+          "comment": "copied as given (no default)"
+        },
+        {
+          "name": "clip",
+          "offset": "0x04",
+          "type": "far",
+          "comment": "0 = DefaultRoutineClipCallback (CS:3D8h)"
+        },
+        {
+          "name": "address",
+          "offset": "0x08",
+          "type": "far",
+          "comment": "0 = DefaultRoutineAddressCallback (CS:3DCh)"
+        }
+      ]
+    },
+    "BobFontSlot": {
+      "size": "0x2E",
+      "comment": "BOBS256 font pool record ([BobSystem.fontPool] + 2Eh*index). +0..+15h are the BOBFontOpen parameters (copied by REP MOVSB, 0x361); +1Ch..+2Dh is a BobDrawParams block for one glyph (GlyphDrawRoutineDefault passes SI = DI+1Ch to BOBDraw, 0x10EC).",
+      "fields": [
+        {
+          "name": "glyphW",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "fixed advance and glyph width"
+        },
+        {
+          "name": "glyphH",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "glyphType",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "1 = GlyphDrawRoutineType1, 0FFh = TypeFF, else BOBDraw (0x39A-0x3AF)"
+        },
+        {
+          "name": "lineGap",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "added to glyphH on a new line"
+        },
+        {
+          "name": "flags",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "bit1 = proportional (advance from the width table)"
+        },
+        {
+          "name": "glyphOff",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "glyph data far pointer (char - 20h)*glyphBytes"
+        },
+        {
+          "name": "glyphSeg",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "remap",
+          "offset": "0x0E",
+          "type": "far",
+          "comment": "XLAT table applied to each character; segment 0 = none"
+        },
+        {
+          "name": "widths",
+          "offset": "0x12",
+          "type": "far",
+          "comment": "per-character advance bytes"
+        },
+        {
+          "name": "glyphBytes",
+          "offset": "0x16",
+          "type": "word",
+          "comment": "glyphW*glyphH (0x36E)"
+        },
+        {
+          "name": "glyphRoutine",
+          "offset": "0x1A",
+          "type": "word",
+          "comment": "near glyph routine (0x3AF)"
+        },
+        {
+          "name": "drawW",
+          "offset": "0x1C",
+          "type": "word",
+          "comment": "glyph BobDrawParams: width"
+        },
+        {
+          "name": "drawH",
+          "offset": "0x1E",
+          "type": "word"
+        },
+        {
+          "name": "drawP04",
+          "offset": "0x20",
+          "type": "word",
+          "comment": "not set"
+        },
+        {
+          "name": "rowBytes",
+          "offset": "0x22",
+          "type": "word",
+          "comment": "ceil(glyphW/4)"
+        },
+        {
+          "name": "planeBytes",
+          "offset": "0x24",
+          "type": "word",
+          "comment": "rowBytes*glyphH"
+        },
+        {
+          "name": "glyphPtr",
+          "offset": "0x26",
+          "type": "word",
+          "comment": "current glyph offset (DrawOneGlyph 0x109E)"
+        },
+        {
+          "name": "glyphPtrSeg",
+          "offset": "0x28",
+          "type": "word",
+          "comment": "= glyphSeg"
+        },
+        {
+          "name": "drawColourAdd",
+          "offset": "0x2A",
+          "type": "word",
+          "comment": "not set"
+        },
+        {
+          "name": "drawIsSprite",
+          "offset": "0x2C",
+          "type": "word",
+          "comment": "not set"
+        }
+      ]
+    },
+    "BobDrawParams": {
+      "size": "0x12",
+      "comment": "BOBDraw parameter block (DS:SI): SnapshotDrawRect copies its 9 words to BobSystem.drawW (0x422-0x428).",
+      "fields": [
+        {
+          "name": "w",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "pixels"
+        },
+        {
+          "name": "h",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "p04",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "not read"
+        },
+        {
+          "name": "srcPitch",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "planar source bytes per row"
+        },
+        {
+          "name": "planeSize",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "planar source bytes per plane"
+        },
+        {
+          "name": "pixels",
+          "offset": "0x0A",
+          "type": "far",
+          "comment": "planar source, or the L2SS sprite (4 plane-stream offsets at +4..+0Ah)"
+        },
+        {
+          "name": "colourAdd",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "sprites: non-zero = add the low byte to each pixel"
+        },
+        {
+          "name": "isSprite",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "non-zero = L2SS RLE sprite"
+        }
+      ]
+    },
+    "BobCopyParams": {
+      "size": "0x10",
+      "comment": "BOBBitmapCopy parameter block (DS:SI, pushed at 0x21B1-0x21C5).",
+      "fields": [
+        {
+          "name": "srcX",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "srcY",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "dstX",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "dstY",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "w",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "unused",
+          "offset": "0x0C",
+          "type": "far",
+          "comment": "pushed, never read"
+        }
+      ]
+    },
+    "BobFontDrawParams": {
+      "size": "0x0C",
+      "comment": "BOBFontDraw parameter block (DS:SI, read with LODSW at 0xCF7-0xD57).",
+      "fields": [
+        {
+          "name": "routine",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "non-zero = draw each glyph through this BOBRoutine handle"
+        },
+        {
+          "name": "x",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "colour",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "-> BobSystem.textColour"
+        },
+        {
+          "name": "text",
+          "offset": "0x08",
+          "type": "far"
+        }
+      ]
+    },
+    "BobLineParams": {
+      "size": "0x0A",
+      "comment": "BOBLineDraw single-segment parameters (BP bits 1/2 clear; ClipLineToWorld 0x15FD-0x1615). Also the edge block at BobSystem.edgeParams.",
+      "fields": [
+        {
+          "name": "p00",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "not read"
+        },
+        {
+          "name": "x0",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "y0",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "x1",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "y1",
+          "offset": "0x08",
+          "type": "word"
+        }
+      ]
+    },
+    "BobPolyParams": {
+      "size": "0x0C",
+      "comment": "BOBLineDraw polyline/polygon parameters (BP bit 1 or 2; 0x1DD3-0x1E01, 0x1E73-0x1E8B).",
+      "fields": [
+        {
+          "name": "p00",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "not read"
+        },
+        {
+          "name": "count",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "number of segments (points - 1)"
+        },
+        {
+          "name": "colour",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "polygon: fill colour; polyline: low byte stored but not used (PlotLinePixel writes 0Fh)"
+        },
+        {
+          "name": "originX",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "added to every point"
+        },
+        {
+          "name": "originY",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "points",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "near pointer to count+1 (x, y) word pairs"
+        }
+      ]
+    },
+    "BobSpriteBlitFrame": {
+      "size": "0x3C",
+      "comment": "BlitPlanarRect's stack frame for L2SS sprites (BP, 0x619-0x638: seven pushed words, then sub sp,2Ch). Plane k of the destination (Map Mask order from SpritePlaneMaskStepTable) uses dstK/maskK/skipK/bytesK/streamK.",
+      "fields": [
+        {
+          "name": "rowRoutine",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "SpriteRowCopyRoutine or ...Alt"
+        },
+        {
+          "name": "colourAdd",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "BobSystem.colourAdd"
+        },
+        {
+          "name": "dst3",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "per-plane destination offsets"
+        },
+        {
+          "name": "dst2",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "dst1",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "dst0",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "mask3",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "per-plane Map Mask words"
+        },
+        {
+          "name": "mask2",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "mask1",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "mask0",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "skip3",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "per-plane pixels to skip on the left (BX of the row routine)"
+        },
+        {
+          "name": "skip2",
+          "offset": "0x16",
+          "type": "word"
+        },
+        {
+          "name": "skip1",
+          "offset": "0x18",
+          "type": "word"
+        },
+        {
+          "name": "skip0",
+          "offset": "0x1A",
+          "type": "word"
+        },
+        {
+          "name": "bytes3",
+          "offset": "0x1C",
+          "type": "word",
+          "comment": "per-plane bytes per row; 0 = plane skipped"
+        },
+        {
+          "name": "bytes2",
+          "offset": "0x1E",
+          "type": "word"
+        },
+        {
+          "name": "bytes1",
+          "offset": "0x20",
+          "type": "word"
+        },
+        {
+          "name": "bytes0",
+          "offset": "0x22",
+          "type": "word"
+        },
+        {
+          "name": "stream3",
+          "offset": "0x24",
+          "type": "word",
+          "comment": "per-plane L2SS stream pointers"
+        },
+        {
+          "name": "stream2",
+          "offset": "0x26",
+          "type": "word"
+        },
+        {
+          "name": "stream1",
+          "offset": "0x28",
+          "type": "word"
+        },
+        {
+          "name": "stream0",
+          "offset": "0x2A",
+          "type": "word"
+        },
+        {
+          "name": "pitch",
+          "offset": "0x2C",
+          "type": "word",
+          "comment": "pushed BobSystem.dstPitch"
+        },
+        {
+          "name": "dstOff",
+          "offset": "0x2E",
+          "type": "word",
+          "comment": "pushed BobSystem.dstOff"
+        },
+        {
+          "name": "clipTop",
+          "offset": "0x30",
+          "type": "word"
+        },
+        {
+          "name": "clipLeft",
+          "offset": "0x32",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x34",
+          "type": "word"
+        },
+        {
+          "name": "w",
+          "offset": "0x36",
+          "type": "word"
+        },
+        {
+          "name": "x",
+          "offset": "0x38",
+          "type": "word",
+          "comment": "BobSystem.drawX (plane phase)"
+        },
+        {
+          "name": "savedDS",
+          "offset": "0x3A",
+          "type": "word"
+        }
+      ]
+    },
+    "TextContext": {
+      "size": "0x9A",
+      "comment": "TEXT.RKO PrintText context (BP). Built by the caller (VGA.RKO DrawText path).",
+      "fields": [
+        {
+          "name": "winX",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "window (control code 7, 0x1AC-0x1B9)"
+        },
+        {
+          "name": "winY",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "winW",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "winH",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "set but not read"
+        },
+        {
+          "name": "bobWorld",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "CX for BOBFontDraw"
+        },
+        {
+          "name": "flags",
+          "offset": "0x0A",
+          "type": "byte",
+          "comment": "bit0 DrawMChar, bit1 direct VGA, bit2 whole-run measure, bits 3/4/5 centre/right/left"
+        },
+        {
+          "name": "bobFont",
+          "offset": "0x0B",
+          "type": "word",
+          "comment": "AX for BOBFontDraw"
+        },
+        {
+          "name": "fontSeg",
+          "offset": "0x0D",
+          "type": "word",
+          "comment": "DS:SI for DrawChar/DrawMChar"
+        },
+        {
+          "name": "fontOff",
+          "offset": "0x0F",
+          "type": "word"
+        },
+        {
+          "name": "widths",
+          "offset": "0x27",
+          "type": "bytes",
+          "size": 96,
+          "comment": "advance of characters 20h..7Fh"
+        },
+        {
+          "name": "fdRoutine",
+          "offset": "0x87",
+          "type": "word",
+          "comment": "+87h..+92h: BobFontDrawParams handed to BOBFontDraw (SI = BP+87h, 0x62)"
+        },
+        {
+          "name": "fdX",
+          "offset": "0x89",
+          "type": "word",
+          "comment": "not written by PrintText"
+        },
+        {
+          "name": "fdY",
+          "offset": "0x8B",
+          "type": "word",
+          "comment": "not written by PrintText"
+        },
+        {
+          "name": "fdColour",
+          "offset": "0x8D",
+          "type": "word"
+        },
+        {
+          "name": "fdText",
+          "offset": "0x8F",
+          "type": "far"
+        },
+        {
+          "name": "penX",
+          "offset": "0x93",
+          "type": "word"
+        },
+        {
+          "name": "penY",
+          "offset": "0x95",
+          "type": "word",
+          "comment": "relative to winY"
+        },
+        {
+          "name": "curChar",
+          "offset": "0x99",
+          "type": "byte",
+          "comment": "character being drawn (0x13)"
+        }
+      ]
+    }
+  }
+}

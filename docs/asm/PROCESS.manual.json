@@ -1,0 +1,975 @@
+{
+  "module": "PROCESS",
+  "sections": {
+    "code": {
+      "data": [
+        {
+          "offset": "0x171",
+          "type": "words",
+          "count": 12,
+          "name": "StyleHatchTuneTable",
+          "comment": "InitALemming: `mov bx,[CurrentStyle]; add bx,bx; mov ax,cs:[bx+171h]; callf PlayTune` at 0x159-0x164 -> one tune number per tribe style (12 styles); ends at code loc_189."
+        },
+        {
+          "offset": "0x20B",
+          "type": "words",
+          "count": 24,
+          "name": "StyleSpawnOffsetTable",
+          "comment": "InitALemming: di = CurrentStyle*4; `add ax,cs:[di+20Bh]` / `add ax,cs:[di+20Dh]` at 0x1DA/0x1E4 -> 12 (dx,dy) word pairs added to the hatch position for a new lemming."
+        },
+        {
+          "offset": "0x23B",
+          "type": "words",
+          "count": 12,
+          "name": "StyleHatchOpenFrames",
+          "comment": "InitALemming: `mov di,23Bh; add di,[CurrentStyle]` twice (0x10F-0x116), then `cmp ax,cs:[di]` at 0x13B -> per-style hatch timer limit, 12 words; ends at ProcessLemmings (0x253)."
+        },
+        {
+          "offset": "0x29A",
+          "type": "calltable",
+          "count": 139,
+          "name": "LemmStateDispatchTable",
+          "comment": "ProcessLemmings: `mov bx,[si+10h]; add bx,bx; mov bx,cs:[bx+29Ah]; call bx` at 0x26B-0x275 (the lemming's state field, no bound check). CODE blob, not the shared chunk (cs: override, no reloc). The table runs until sub_3B0 (called directly at 0x296): 139 words, every one a code offset. States 0-53 are the documented skill states; 52/54-63/78/96-106/112-122/126/128 = 0x3EE (no-op); 64-138 are internal states (e.g. 66 = the 0x42 state the skill-activation dummy assigns)."
+        },
+        {
+          "offset": "0x482",
+          "type": "jumptable",
+          "count": 13,
+          "name": "CollisionClassJumpTable",
+          "comment": "Dispatched by `jmp word ptr cs:[bx+482h]` at 0x47D; bx = 2 * word at CollIndex entry +2 (imported table, no local bound). 13 entries: 0x49C is code, not a 14th entry - it is the target of the out-of-bounds exits at 0x402/0x40B/0x414/0x41B (`mov word ptr [FXNumber],0Bh` (FXNumber reloc at 0x49E); `jmp 3775h`)."
+        },
+        {
+          "offset": "0x4E9",
+          "type": "words",
+          "count": 4,
+          "name": "AutoStateBitmap",
+          "comment": "Read at 0x4BF-0x4CB: `lea bx,[bx+4E9h]` with bx = 6 - 2*(state>>4), then `test cs:[bx], 1<<(state&15)` - a 64-bit state bitmask (4 words, highest states first); ends at code loc_4F1. Only state 0 reaches it in the current code (cx==0 gate at 0x4AA)."
+        },
+        {
+          "offset": "0x5B7",
+          "type": "jumptable",
+          "count": 6,
+          "name": "CollisionClass7SubJumpTable",
+          "comment": "Dispatched by `jmp word ptr cs:[bx+5B7h]` at 0x59C, bx = 2*[di+6] (object sub-state, set to 1/2/5 at 0x672/0x5A7/0x5A1). No bound check; the table ends where loc_5C3 (a CollisionClassJumpTable target) begins: 6 entries, all landing on the handlers at 0x5A1-0x5B6."
+        },
+        {
+          "offset": "0x69E",
+          "type": "jumptable",
+          "count": 16,
+          "name": "LemmDirJumpTable_69E",
+          "comment": "Dispatched by `jmp word ptr cs:[bx+69Eh]` at 0x67E; bx = 2*([si] & 0Fh) -> 16 entries (low nibble of the lemming X coordinate)."
+        },
+        {
+          "offset": "0x74A",
+          "type": "jumptable",
+          "count": 4,
+          "name": "CollisionType10JumpTable",
+          "comment": "Dispatched by `jmp word ptr cs:[bx+74Ah]` at 0x70B; bx = ((collision word & 0FC0h) >> 5) & 7Eh. No explicit bound, but the table runs into its own entry-0 target 0x752, so at most 4 entries (0x752/0x76A/0x7A6/0x822)."
+        },
+        {
+          "offset": "0x7E2",
+          "type": "words",
+          "count": 32,
+          "name": "CollisionExemptStates",
+          "comment": "Scanned at 0x7AD-0x7BA: `mov di,7E2h; mov cx,22h; mov ax,[si+10h]; cmp ax,cs:[di]; je ...; inc di; loop` (note: steps di by ONE byte, so only the first ~17 words are compared word-aligned). 32 state numbers, ending at code loc_822 (CollisionType10JumpTable entry 3)."
+        },
+        {
+          "offset": "0x849",
+          "type": "jumptable",
+          "count": 4,
+          "name": "CollisionSubcellJumpTable",
+          "comment": "Dispatched by `jmp word ptr cs:[bx+849h]` at 0x844 in sub_823; bx = (dx & 30h) >> 3 -> 0..3 (index 0 never taken: `je loc_866` at 0x828, and entry 0 is 0x866 too)."
+        },
+        {
+          "offset": "0x946",
+          "type": "words",
+          "count": 11,
+          "name": "CircleMask16",
+          "comment": "sub_8BA: `mov bx,946h; mov cx,0Ah` (0x8EE) then `mov dx,cs:[bx]` per row, `add bx,2` (0x8FC/0x935): 16-bit-wide row masks of a filled circle. The loop reads 10 rows; the 11th (0180h) completes the symmetric shape and ends at sub_95C."
+        },
+        {
+          "offset": "0xD4D",
+          "type": "pointers",
+          "count": 53,
+          "name": "PointListState32",
+          "comment": "DrawLemmSprites, animation 20h (state 32, POLE VAULTER): `mov bp,cs; mov ds,bp; mov si,0D4Dh; callf DrawPointList` at 0xB53-0xB5A with bx = [si+28h]. A table of near pointers (DS=CS) to chain-code point lists; 53 entries, ending at the first pointed record 0xDB7."
+        },
+        { "offset": "0xDB7", "type": "bytes", "length": 35, "name": "PointListState32_0", "comment": "Chain-code records pointed at by PointListState32 (one per entry, each running to the next; the last ends at PointListState30 (0x1504)). Format belongs to VGA.RKO DrawPointList; not decoded here." },
+        { "offset": "0xDDA", "type": "bytes", "length": 35, "name": "PointListState32_1" },
+        { "offset": "0xDFD", "type": "bytes", "length": 35, "name": "PointListState32_2" },
+        { "offset": "0xE20", "type": "bytes", "length": 36, "name": "PointListState32_3" },
+        { "offset": "0xE44", "type": "bytes", "length": 37, "name": "PointListState32_4" },
+        { "offset": "0xE69", "type": "bytes", "length": 37, "name": "PointListState32_5" },
+        { "offset": "0xE8E", "type": "bytes", "length": 37, "name": "PointListState32_6" },
+        { "offset": "0xEB3", "type": "bytes", "length": 37, "name": "PointListState32_7" },
+        { "offset": "0xED8", "type": "bytes", "length": 38, "name": "PointListState32_8" },
+        { "offset": "0xEFE", "type": "bytes", "length": 38, "name": "PointListState32_9" },
+        { "offset": "0xF24", "type": "bytes", "length": 38, "name": "PointListState32_10" },
+        { "offset": "0xF4A", "type": "bytes", "length": 38, "name": "PointListState32_11" },
+        { "offset": "0xF70", "type": "bytes", "length": 38, "name": "PointListState32_12" },
+        { "offset": "0xF96", "type": "bytes", "length": 37, "name": "PointListState32_13" },
+        { "offset": "0xFBB", "type": "bytes", "length": 36, "name": "PointListState32_14" },
+        { "offset": "0xFDF", "type": "bytes", "length": 35, "name": "PointListState32_15" },
+        { "offset": "0x1002", "type": "bytes", "length": 35, "name": "PointListState32_16" },
+        { "offset": "0x1025", "type": "bytes", "length": 34, "name": "PointListState32_17" },
+        { "offset": "0x1047", "type": "bytes", "length": 33, "name": "PointListState32_18" },
+        { "offset": "0x1068", "type": "bytes", "length": 33, "name": "PointListState32_19" },
+        { "offset": "0x1089", "type": "bytes", "length": 32, "name": "PointListState32_20" },
+        { "offset": "0x10A9", "type": "bytes", "length": 32, "name": "PointListState32_21" },
+        { "offset": "0x10C9", "type": "bytes", "length": 33, "name": "PointListState32_22" },
+        { "offset": "0x10EA", "type": "bytes", "length": 34, "name": "PointListState32_23" },
+        { "offset": "0x110C", "type": "bytes", "length": 34, "name": "PointListState32_24" },
+        { "offset": "0x112E", "type": "bytes", "length": 33, "name": "PointListState32_25" },
+        { "offset": "0x114F", "type": "bytes", "length": 33, "name": "PointListState32_26" },
+        { "offset": "0x1170", "type": "bytes", "length": 33, "name": "PointListState32_27" },
+        { "offset": "0x1191", "type": "bytes", "length": 34, "name": "PointListState32_28" },
+        { "offset": "0x11B3", "type": "bytes", "length": 34, "name": "PointListState32_29" },
+        { "offset": "0x11D5", "type": "bytes", "length": 35, "name": "PointListState32_30" },
+        { "offset": "0x11F8", "type": "bytes", "length": 34, "name": "PointListState32_31" },
+        { "offset": "0x121A", "type": "bytes", "length": 35, "name": "PointListState32_32" },
+        { "offset": "0x123D", "type": "bytes", "length": 35, "name": "PointListState32_33" },
+        { "offset": "0x1260", "type": "bytes", "length": 34, "name": "PointListState32_34" },
+        { "offset": "0x1282", "type": "bytes", "length": 33, "name": "PointListState32_35" },
+        { "offset": "0x12A3", "type": "bytes", "length": 33, "name": "PointListState32_36" },
+        { "offset": "0x12C4", "type": "bytes", "length": 33, "name": "PointListState32_37" },
+        { "offset": "0x12E5", "type": "bytes", "length": 34, "name": "PointListState32_38" },
+        { "offset": "0x1307", "type": "bytes", "length": 33, "name": "PointListState32_39" },
+        { "offset": "0x1328", "type": "bytes", "length": 33, "name": "PointListState32_40" },
+        { "offset": "0x1349", "type": "bytes", "length": 34, "name": "PointListState32_41" },
+        { "offset": "0x136B", "type": "bytes", "length": 34, "name": "PointListState32_42" },
+        { "offset": "0x138D", "type": "bytes", "length": 35, "name": "PointListState32_43" },
+        { "offset": "0x13B0", "type": "bytes", "length": 36, "name": "PointListState32_44" },
+        { "offset": "0x13D4", "type": "bytes", "length": 38, "name": "PointListState32_45" },
+        { "offset": "0x13FA", "type": "bytes", "length": 38, "name": "PointListState32_46" },
+        { "offset": "0x1420", "type": "bytes", "length": 38, "name": "PointListState32_47" },
+        { "offset": "0x1446", "type": "bytes", "length": 38, "name": "PointListState32_48" },
+        { "offset": "0x146C", "type": "bytes", "length": 38, "name": "PointListState32_49" },
+        { "offset": "0x1492", "type": "bytes", "length": 38, "name": "PointListState32_50" },
+        { "offset": "0x14B8", "type": "bytes", "length": 38, "name": "PointListState32_51" },
+        { "offset": "0x14DE", "type": "bytes", "length": 38, "name": "PointListState32_52" },
+        {
+          "offset": "0x1504",
+          "type": "pointers",
+          "count": 18,
+          "name": "PointListState30",
+          "comment": "DrawLemmSprites, animation 1Eh/87h: `mov bp,cs; mov ds,bp; mov si,1504h; callf DrawPointList` at 0xC3D-0xC44 with bx = [si+38h]. 18 near pointers, ending at the first pointed record 0x1528."
+        },
+        { "offset": "0x1528", "type": "bytes", "length": 8, "name": "PointListState30_0", "comment": "Chain-code records pointed at by PointListState30 (one per entry, each running to the next; the last ends at ExplosionParticleFrames (0x15C4)). Format belongs to VGA.RKO DrawPointList; not decoded here." },
+        { "offset": "0x1530", "type": "bytes", "length": 8, "name": "PointListState30_1" },
+        { "offset": "0x1538", "type": "bytes", "length": 9, "name": "PointListState30_2" },
+        { "offset": "0x1541", "type": "bytes", "length": 9, "name": "PointListState30_3" },
+        { "offset": "0x154A", "type": "bytes", "length": 9, "name": "PointListState30_4" },
+        { "offset": "0x1553", "type": "bytes", "length": 9, "name": "PointListState30_5" },
+        { "offset": "0x155C", "type": "bytes", "length": 9, "name": "PointListState30_6" },
+        { "offset": "0x1565", "type": "bytes", "length": 9, "name": "PointListState30_7" },
+        { "offset": "0x156E", "type": "bytes", "length": 8, "name": "PointListState30_8" },
+        { "offset": "0x1576", "type": "bytes", "length": 8, "name": "PointListState30_9" },
+        { "offset": "0x157E", "type": "bytes", "length": 8, "name": "PointListState30_10" },
+        { "offset": "0x1586", "type": "bytes", "length": 9, "name": "PointListState30_11" },
+        { "offset": "0x158F", "type": "bytes", "length": 9, "name": "PointListState30_12" },
+        { "offset": "0x1598", "type": "bytes", "length": 9, "name": "PointListState30_13" },
+        { "offset": "0x15A1", "type": "bytes", "length": 9, "name": "PointListState30_14" },
+        { "offset": "0x15AA", "type": "bytes", "length": 9, "name": "PointListState30_15" },
+        { "offset": "0x15B3", "type": "bytes", "length": 9, "name": "PointListState30_16" },
+        { "offset": "0x15BC", "type": "bytes", "length": 8, "name": "PointListState30_17" },
+        {
+          "offset": "0x15C4",
+          "type": "bytes",
+          "length": 8480,
+          "name": "ExplosionParticleFrames",
+          "comment": "DrawLemmSprites, animation 18h (state 24, EXPLODER), phase > 10h: bx = (phase-11h)*0A0h; `mov ax,cs; mov ds,ax; lea si,[bx+15C4h]; callf DrawExpPoints` at 0xB96-0xBB2. 0A0h-byte frames (signed byte pairs); exactly 53 frames (53*0A0h = 2120h) fit before the code at 0x36E4."
+        },
+        {
+          "offset": "0x3716",
+          "type": "bytes",
+          "length": 12,
+          "name": "StyleEndPhaseTable",
+          "comment": "Read by `mov ah,cs:[bx+3716h]` at 0x36FC with bx = CurrentStyle (12 tribes, 0..11) -> 12 bytes; ends at the code at 0x3722 (LemmStateDispatchTable entry 137)."
+        },
+        {
+          "offset": "0x3C6E",
+          "type": "bytes",
+          "length": 12,
+          "name": "LemmState93DyTable",
+          "comment": "`mov bl,[si+14h]; dec bx; mov al,cs:[bx+3C6Eh]; cbw; mov [si+1Ch],ax` at 0x3C54-0x3C60 after `cmp [si+14h],0Dh; jl` -> phase 1..12, 12 signed bytes."
+        },
+        {
+          "offset": "0x3E5D",
+          "type": "words",
+          "count": 90,
+          "name": "LemmState92PathTable",
+          "comment": "`add cx,cs:[bx+3E5Dh]; add dx,cs:[bx+3E5Fh]` at 0x3DB5 with bx = phase*4; phase is at most 2Ch (`cmp bl,2Ch` at 0x3D8A) -> 45 (dx,dy) pairs, ending at sub_3F11."
+        },
+        {
+          "offset": "0x3F56",
+          "type": "words",
+          "count": 116,
+          "name": "LemmState110PathTable",
+          "comment": "sub_3F11 (LemmStateDispatchTable entry 110): `add cx,cs:[bx+3F56h]; sub dx,cs:[bx+3F58h]` at 0x3F2E with bx = phase*4; transitions out at phase 39h (0x3F3D) -> 58 (dx,dy) pairs, ending at LemmState18 (0x403E)."
+        },
+        {
+          "offset": "0x413C",
+          "type": "words",
+          "count": 26,
+          "name": "ObjCarryOffsetTableA",
+          "comment": "`mov dx,cs:[bx+413Eh]` / `mov cx,cs:[bx+413Ch]` at 0x40CC/0x40D7 with bx = phase*4, phase < 0Dh (`cmp bl,0Dh` at 0x40B8) -> 13 (dx,dy) pairs, ending at code loc_4170."
+        },
+        {
+          "offset": "0x439A",
+          "type": "words",
+          "count": 26,
+          "name": "ObjCarryOffsetTableB",
+          "comment": "`mov ax,cs:[bx+439Ah]; mov bx,cs:[bx+439Ch]` at 0x42C6 with bx = phase*4, phase < 0Dh (`cmp cl,0Dh` at 0x42B3) -> 13 pairs, ending at LemmState37 (0x43CE)."
+        },
+        {
+          "offset": "0x4692",
+          "type": "jumptable",
+          "count": 10,
+          "name": "LemmState37ObjTypeJumpTable",
+          "comment": "LemmState37 (ROPER-family per-object dispatch): `mov di,[si+22h]; mov bx,[di+1Ah]; shl bx,1; jmp word ptr cs:[bx+4692h]` at 0x43D8-0x43E0. No bound check; the first 10 words are code offsets (0x43E5-0x45EC), the 11th starts a block of small signed (dx,dy) values (8,0),(8,2),(7,3)... that cannot be code targets."
+        },
+        {
+          "offset": "0x46A6",
+          "type": "words",
+          "count": 64,
+          "name": "LemmState37DeltaTable",
+          "comment": "`sub bx,14h; add bx,bx; add bx,bx; mov cx,cs:[bx+46A6h]; mov dx,cs:[bx+46A8h]` at 0x4516-0x4522: phases 14h..33h -> 32 (dx,dy) pairs, ending at LemmState37RiseTable."
+        },
+        {
+          "offset": "0x4726",
+          "type": "words",
+          "count": 12,
+          "name": "LemmState37RiseTable",
+          "comment": "`sub bl,34h; add bx,bx; mov ax,cs:[bx+4726h]` at 0x454E-0x4555 with phase < 40h (0x4549) -> 12 words, ending at LemmState45 (0x473E)."
+        },
+        {
+          "offset": "0x483C",
+          "type": "jumptable",
+          "count": 4,
+          "name": "LemmState45PhaseJumpTable",
+          "comment": "LemmState45SubDispatch (ROPER): `mov bx,[si+24h]; jmp word ptr cs:[bx+483Ch]` at 0x473E (already-doubled phase). No bound check; 4 code offsets (0x4746-0x480F) followed by small byte values (09 00 0A 00 ...) that are not code targets."
+        },
+        {
+          "offset": "0x4844",
+          "type": "words",
+          "count": 16,
+          "name": "LemmState45AimPhaseTable",
+          "comment": "sub_4864: ax = sub_A7A1 (direction 0..31 from AimDirectionTable lookup), `and bx,0FEh; mov bx,cs:[bx+4844h]` at 0x4879-0x487D -> 16 words, ending at sub_4864."
+        },
+        {
+          "offset": "0x49CD",
+          "type": "words",
+          "count": 228,
+          "name": "LemmState32VaultTable",
+          "comment": "LemmState32 (POLE VAULTER): 8-byte records indexed by [si+22h] (+8 per tick, 0x4900), fields read at +0/+2/+4/+6 (0x4906-0x492E, 0x4990-0x4995); index checked against 0C0h/0E0h/1B0h. 57 records (the last two identical), ending at LemmState12 (0x4B95)."
+        },
+        {
+          "offset": "0x4DE4",
+          "type": "words",
+          "count": 16,
+          "name": "LemmState05AimPhaseTable",
+          "comment": "sub_4D74: ax = sub_A7A1 (direction 0..31), `and bx,0FEh; mov bx,cs:[bx+4DE4h]` at 0x4D83-0x4D87 -> 16 words, ending at LemmState05PhaseJumpTable."
+        },
+        {
+          "offset": "0x4E04",
+          "type": "jumptable",
+          "count": 3,
+          "name": "LemmState05PhaseJumpTable",
+          "comment": "LemmState05SubDispatch: `mov bx,[si+24h]; jmp word ptr cs:[bx+4E04h]` at 0x4D3A (already-doubled phase). Runs into LemmStateWalk at 0x4E0A, so 3 entries."
+        },
+        {
+          "offset": "0x4F48",
+          "type": "bytes",
+          "length": 7,
+          "name": "LemmState01FrameSeqA",
+          "comment": "LemmState01: `mov di,4F48h; add di,[si+2Ch]; mov bl,cs:[di]` at 0x4F17-0x4F26, sequence ends at a negative byte (`jns` at 0x4F2B): 00 00 01 02 03 04 FF."
+        },
+        {
+          "offset": "0x4F4F",
+          "type": "bytes",
+          "length": 10,
+          "name": "LemmState01FrameSeqB",
+          "comment": "LemmState01 alternative (`mov di,4F4Fh` at 0x4F21 when [si+12h]&1000h): FF-terminated, ends at code 0x4F59."
+        },
+        {
+          "offset": "0x5257",
+          "type": "words",
+          "count": 34,
+          "name": "LemmState04FrameTable",
+          "comment": "`mov di,5257h; add di,phase*4; mov dx-=cs:[di+2]; mov bx,cs:[di]` at 0x5239-0x5245: (frame, dy) pairs; 17 entries, ending at the probe list at 0x529B."
+        },
+        { "offset": "0x529B", "type": "words", "count": 18, "name": "LemmState04ProbeList", "comment": "`mov bx,529Bh; call sub_3877` at 0x5204: sub_3877 walks (dx,dy) word pairs until dy==0 (`and bp,bp; je` at 0x3881) -> 8 pairs + the (0,0) terminator, ending at LemmState07 (0x52BF)." },
+        { "offset": "0x53D0", "type": "words", "count": 6, "name": "LemmState08ProbeDeltas", "comment": "`mov ax,3; mov di,53D0h; call CheckLevelCollisionAlongDeltaTable` at 0x5369: ax (dx,dy) pairs, 4 bytes each (`add di,4; dec ax` at 0x3863) -> 3 pairs; ends at LemmState09 (0x53DC)." },
+        {
+          "offset": "0x54BD",
+          "type": "bytes",
+          "length": 7,
+          "name": "LemmState134FrameSeq",
+          "comment": "sub_5414 (LemmStateDispatchTable entry 134): `mov bx,[si+2Eh]; inc bx; mov al,cs:[bx+54BDh]`, sequence ends at a negative byte (`jns` 0x541F): 01 02 03 03 03 04 FF; ends at LemmState10."
+        },
+        {
+          "offset": "0x54F4",
+          "type": "words",
+          "count": 32,
+          "name": "LemmState10FrameTable",
+          "comment": "LemmState10: [si+22h] wraps at 20h (0x54D9), `add bx,bx; mov ax,cs:[bx+54F4h]` at 0x54E5 -> 32 words (low byte = frame, high byte = signed step); ends at sub_5534."
+        },
+        {
+          "offset": "0x5901",
+          "type": "words",
+          "count": 9,
+          "name": "SpeedPhaseStepTable",
+          "comment": "sub_58E6: bx = max(|vx|,|vy|), `shl bx,1; add ax,cs:[bx+5901h]` at 0x58F0-0x58F2; 9 words, ending at LemmState14 (0x5913)."
+        },
+        {
+          "offset": "0x5A9B",
+          "type": "jumptable",
+          "count": 32,
+          "name": "LemmState15PhaseJumpTable",
+          "comment": "LemmState15: `inc bl; and bx,1Fh; shl bx,1; jmp word ptr cs:[bx+5A9Bh]` at 0x5995-0x599F -> 32 entries."
+        },
+        {
+          "offset": "0x5ADB",
+          "type": "words",
+          "count": 28,
+          "name": "LemmState15ProbeDeltas",
+          "comment": "LemmState15 phases 3..9: bx = (phase-3)*8; `lea di,[bx+5ADBh]; mov ax,2; call CheckLevelCollisionAlongDeltaTable` (0x5A17) -> 7 entries of 2 (dx,dy) pairs, ending at LemmState15DigOffsets."
+        },
+        {
+          "offset": "0x5B13",
+          "type": "bytes",
+          "length": 14,
+          "name": "LemmState15DigOffsets",
+          "comment": "LemmState15: `lea di,[(phase-3)*2+5B13h]; mov al,cs:[di] / cs:[di+1]` at 0x5A33-0x5A46 -> 7 signed (dx,dy) byte pairs for TakeBOBFromBack."
+        },
+        {
+          "offset": "0x5B21",
+          "type": "bytes",
+          "length": 64,
+          "name": "LemmState15SpriteOffsets",
+          "comment": "LemmState15: `lea di,[phase*2+5B21h]; mov al,cs:[di] / cs:[di+1]` at 0x5A6C-0x5A7F, phase 0..31 -> 32 signed (dx,dy) byte pairs; ends at the next routine (0x5B61)."
+        },
+        { "offset": "0x5C09", "type": "words", "count": 6, "name": "LemmState17ProbeDeltas", "comment": "`mov di,5C09h; mov ax,3; call CheckLevelCollisionAlongDeltaTable` at 0x5BBE -> 3 (dx,dy) pairs; ends at LemmState19 (0x5C15)." },
+        { "offset": "0x5D70", "type": "words", "count": 6, "name": "LemmState20ProbeDeltas", "comment": "`mov di,5D70h; mov ax,3; call CheckLevelCollisionAlongDeltaTable` at 0x5CF0 -> 3 pairs; ends at LemmState20PhaseJumpTable." },
+        {
+          "offset": "0x5D7C",
+          "type": "jumptable",
+          "count": 32,
+          "name": "LemmState20PhaseJumpTable",
+          "comment": "LemmState20: `inc bl; and bl,1Fh; ... shl bx,1; jmp word ptr cs:[bx+5D7Ch]` at 0x5CB4-0x5CC0 -> 32 entries; ends at LemmState21 (0x5DBC)."
+        },
+        {
+          "offset": "0x5E2D",
+          "type": "jumptable",
+          "count": 24,
+          "name": "LemmState21PhaseJumpTable",
+          "comment": "LemmState21: phase wraps to 0 at 18h (`cmp bl,18h; jne; xor bl,bl` at 0x5DC1), then `jmp word ptr cs:[bx+5E2Dh]` at 0x5DCF -> 24 entries."
+        },
+        { "offset": "0x5E5D", "type": "words", "count": 6, "name": "LemmState21ProbeDeltas", "comment": "`mov di,5E5Dh; mov ax,3; call CheckLevelCollisionAlongDeltaTable` at 0x5DFF -> 3 pairs; ends at LemmState22 (0x5E69)." },
+        {
+          "offset": "0x5ECC",
+          "type": "jumptable",
+          "count": 5,
+          "name": "LemmState22StepJumpTable",
+          "comment": "LemmState22: `jmp word ptr cs:[bx+5ECEh]` at 0x5E89 with bx = 2*cbw(high byte of LemmState22StepTable entry), i.e. index -1..3 (0x5EDE's high byte is 0FFh). So the table really starts one word early, at 0x5ECC: entry -1 = 0x5E8E. 5 entries, ending at LemmState22StepTable."
+        },
+        {
+          "offset": "0x5ED6",
+          "type": "words",
+          "count": 16,
+          "name": "LemmState22StepTable",
+          "comment": "LemmState22: `mov bx,[si+22h]; mov ax,cs:[bx+5ED6h]` at 0x5E69; [si+22h] runs 2..1Eh (wraps 1Eh->0Eh at 0x5E74), so 16 words. Low byte -> phase [si+14h]; high byte (signed) -> index into LemmState22StepJumpTable. Ends at state 23 (0x5EF6)."
+        },
+        {
+          "offset": "0x62A0",
+          "type": "bytes",
+          "length": 64,
+          "name": "MagnoDirNextTable",
+          "comment": "LemmState25: bx = 4*(dir + 8 if facing left) (0x6067-0x6076), `mov ax,cs:[bx+62A0h]` -> [si+26h], `mov ax,cs:[bx+62A2h]` -> [si+28h] (0x6078-0x6085): 16 x 4 bytes, each a candidate next direction 0..7."
+        },
+        {
+          "offset": "0x62E0",
+          "type": "bytes",
+          "length": 16,
+          "name": "MagnoDirStepFlags",
+          "comment": "LemmState25: di = (phase&7) + 8 if dir&4, `mov al,cs:[di+62E0h]` at 0x609D -> 16 bytes."
+        },
+        {
+          "offset": "0x62F0",
+          "type": "words",
+          "count": 16,
+          "name": "MagnoDirDeltas",
+          "comment": "LemmState25 / sub_63C0: bx = (phase byte>>1)&0FCh = dir*4, `cs:[bx+62F0h]` / `cs:[bx+62F2h]` at 0x6050/0x63D3 -> 8 (dx,dy) pairs, one per direction."
+        },
+        {
+          "offset": "0x6310",
+          "type": "bytes",
+          "length": 16,
+          "name": "MagnoDirExitFacing",
+          "comment": "loc_627C: `mov di,6310h` (+8 if facing left), `cmp byte ptr cs:[bx+di],1` with bx = dir&7 (0x627F-0x6291) -> 2 x 8 bytes; ends at MagnoDirProbeTableA."
+        },
+        {
+          "offset": "0x6320",
+          "type": "calltable",
+          "count": 16,
+          "name": "MagnoDirProbeTableA",
+          "comment": "LemmState25 (MAGNO BOOTER): `call word ptr cs:[bx+6320h]` at 0x6104 etc.; bx = 2*(direction [si+22h] (0..7) + 8 if facing left) set at 0x6067-0x6088 -> 16 entries; ends at the next table (0x6340)."
+        },
+        {
+          "offset": "0x6340",
+          "type": "calltable",
+          "count": 16,
+          "name": "MagnoDirProbeTableB",
+          "comment": "LemmState25: `call word ptr cs:[bx+6340h]` at 0x610B; same bx (0..30) as MagnoDirProbeTableA -> 16 entries."
+        },
+        {
+          "offset": "0x6360",
+          "type": "calltable",
+          "count": 16,
+          "name": "MagnoDirProbeTableC",
+          "comment": "LemmState25: `call word ptr cs:[bx+6360h]` at 0x617F/0x6184/0x6234/0x6247; same bx (0..30) -> 16 entries."
+        },
+        {
+          "offset": "0x6380",
+          "type": "calltable",
+          "count": 16,
+          "name": "MagnoDirProbeTableD",
+          "comment": "LemmState25: `call word ptr cs:[bx+6380h]` at 0x611E/0x6157; same bx (0..30) -> 16 entries."
+        },
+        { "offset": "0x6551", "type": "words", "count": 4, "name": "LemmState28ProbeDeltas", "comment": "`mov di,6551h; mov ax,2; call CheckLevelCollisionAlongDeltaTable` at 0x64F5 -> 2 pairs; ends at LemmState28PhaseJumpTable." },
+        {
+          "offset": "0x6559",
+          "type": "jumptable",
+          "count": 16,
+          "name": "LemmState28PhaseJumpTable",
+          "comment": "LemmState28: `inc bl; and bx,0Fh; ... add bx,bx; jmp word ptr cs:[bx+6559h]` at 0x6499-0x64A3 -> 16 entries; ends at LemmState29 (0x6579)."
+        },
+        { "offset": "0x65C7", "type": "words", "count": 4, "name": "LemmState29ProbeDeltas", "comment": "`mov di,65C7h; mov ax,2; call CheckLevelCollisionAlongDeltaTable` at 0x6592 -> 2 pairs; ends at LemmState29DyTable." },
+        {
+          "offset": "0x65CF",
+          "type": "bytes",
+          "length": 8,
+          "name": "LemmState29DyTable",
+          "comment": "LemmState29: `inc bl; and bx,7; mov al,cs:[bx+65CFh]; cbw` at 0x657C-0x6584 -> 8 signed bytes; ends at LemmState30 (0x65D7)."
+        },
+        {
+          "offset": "0x6AF9",
+          "type": "bytes",
+          "length": 66,
+          "name": "VelocityFrameGrid",
+          "comment": "sub_6AC7: bx = |[si+22h]|>>4, ax = [si+24h]>>4 (signed), `mov al,cs:[bx + ax*6 + 6B17h]` at 0x6AEF -> a grid of 6-byte rows centred on 0x6B17 (5 rows before, 6 from it): 11 x 6 bytes, ending at code 0x6B3B."
+        },
+        {
+          "offset": "0x6BC6",
+          "type": "jumptable",
+          "count": 32,
+          "name": "LemmState31PhaseJumpTable",
+          "comment": "LemmState31: `inc bl; and bx,1Fh; ... shl bl,1; jmp word ptr cs:[bx+6BC6h]` at 0x6B44-0x6B4E -> 32 entries; ends at LemmState34 (0x6C06)."
+        },
+        {
+          "offset": "0x6CE0",
+          "type": "jumptable",
+          "count": 38,
+          "name": "LemmState34PhaseJumpTable",
+          "comment": "LemmState34: phase capped below 26h (`cmp bl,26h; jl` at 0x6C0B, else reset to 16h), then `jmp word ptr cs:[bx+6CE0h]` at 0x6C1E -> 38 entries; ends at state 35 (0x6D2C)."
+        },
+        {
+          "offset": "0x6D9B",
+          "type": "bytes",
+          "length": 16,
+          "name": "LemmState35FrameSeqA",
+          "comment": "LemmState35: `mov di,6D9Bh` (0x6D2F), `add di,[si+2Ch]; mov bl,cs:[di]; cmp bl,0FFh` (0x6D3C-0x6D41) -> FF-terminated frame sequence 00 01 02 03 04x6 05 05 06 07 08 FF."
+        },
+        {
+          "offset": "0x6DAB",
+          "type": "bytes",
+          "length": 13,
+          "name": "LemmState35FrameSeqB",
+          "comment": "LemmState35 alternative (`mov di,6DABh` at 0x6D39 when [si+12h]&1000h), same reader; FF-terminated, ends at LemmState36 (0x6DB8)."
+        },
+        { "offset": "0x6FC3", "type": "words", "count": 8, "name": "LemmState49ProbeDeltas", "comment": "`mov ax,4; mov di,6FC3h; call CheckLevelCollisionAlongDeltaTable` at 0x6F9E -> 4 pairs; ends at LemmState49 (0x6FD3)." },
+        {
+          "offset": "0x7147",
+          "type": "jumptable",
+          "count": 8,
+          "name": "LemmState42JumpTableA",
+          "comment": "LemmState42: `mov di,7147h` (0x7068), `and bx,7; add bx,bx; jmp word ptr cs:[bx+di]` at 0x7078-0x707D -> 8 entries (phase outside 20h..2Fh)."
+        },
+        { "offset": "0x7157", "type": "jumptable", "count": 8, "name": "LemmState42JumpTableB", "comment": "LemmState42: `mov di,7157h` (0x7075) for phase 20h..2Fh, same `and bx,7` dispatch at 0x707D -> 8 entries; ends at LemmState41 (0x7167)." },
+        {
+          "offset": "0x71D7",
+          "type": "bytes",
+          "length": 12,
+          "name": "LemmState41DyTable",
+          "comment": "LemmState41: `mov al,cs:[bx+71D7h]; cbw; mov [si+1Ch],ax` at 0x7178; bx = phase 0..0Bh (`cmp bl,0Ch; jl` at 0x716C) -> 12 signed bytes; ends at LemmState44 (0x71E3)."
+        },
+        {
+          "offset": "0x73BB",
+          "type": "jumptable",
+          "count": 25,
+          "name": "LemmState44PhaseJumpTable",
+          "comment": "LemmState44 (SHIMMIER): `xor bh,bh; shl bx,1; jmp word ptr cs:[bx+73BBh]` at 0x725B-0x725F with bl = phase [si+14h] >= 5; phase wraps above 18h back to 5 -> indices 0..18h, 25 entries; ends at the byte tables at 0x73ED (`mov di,73EDh` at 0x71EF)."
+        },
+        {
+          "offset": "0x73ED",
+          "type": "bytes",
+          "length": 8,
+          "name": "LemmState44PhaseSeqA",
+          "comment": "LemmState44: `mov di,73EDh` (0x71EF), `mov al,cs:[bx+di]` (0x71FD) with bx=[si+2Ch]+1; a 0FFh (negative, `js`) entry terminates the sequence: 00 01 02 02 03 03 04 FF."
+        },
+        {
+          "offset": "0x73F5",
+          "type": "bytes",
+          "length": 12,
+          "name": "LemmState44PhaseSeqB",
+          "comment": "LemmState44: alternative sequence `mov di,73F5h` (0x71FA) when [si+12h] bit 1000h is set; same reader at 0x71FD; FF-terminated, ends at sub_7401."
+        },
+        {
+          "offset": "0x76A6",
+          "type": "words",
+          "count": 64,
+          "name": "ChainSegmentOffsets",
+          "comment": "sub_767F: bx = ([seg+0Ch]>>1)*4, `add cx,cs:[bx+76A6h]; add dx,cs:[bx+76A8h]` at 0x7696-0x769B -> 32 (dx,dy) pairs around a circle; ends at LemmStateInitTable."
+        },
+        {
+          "offset": "0x7726",
+          "type": "words",
+          "count": 556,
+          "name": "LemmStateInitTable",
+          "comment": "Per-state 8-byte record read by sub_7D52 (TransitionCategoryCallTable entry 1): di = state*8, `cs:[di+7726h]` (+0: low byte = the state number itself, high byte -> [si+8]), +2 -> [si+1Ah] (facing-dependent byte pair), +4 -> [si+1Ch], +6 -> [si+14h]/[si+15h] (0x7D63-0x7DE4). Indices include CurrentStyle+42h/50h/5Fh/6Fh, so 139 records (states 0-138; byte +0 equals the index for every used record, 52-63 are zero) -> ends 0x7B7E."
+        },
+        {
+          "offset": "0x7C0D",
+          "type": "calltable",
+          "count": 4,
+          "name": "TransitionCategoryCallTable",
+          "comment": "TransitionLemmState: `mov bl,[1E1h]; and bx,3; add bx,bx; call word ptr cs:[bx+7C0Dh]` at 0x7BF5-0x7BFE -> 4 entries (2-bit global flag); ends where the skill table at 0x7C15 begins."
+        },
+        {
+          "offset": "0x7C15",
+          "type": "calltable",
+          "count": 139,
+          "name": "SkillActivationTable",
+          "comment": "TransitionLemmState: `xor bh,bh; add bx,bx; call word ptr cs:[bx+7C15h]` at 0x7BE8-0x7BED, bx = requested new state (callers do `mov bx,N; call TransitionLemmState`). Per-state entry/activation routine, parallel to LemmStateDispatchTable (also 139 entries): the table ends exactly at sub_7D2B, which TransitionLemmState calls at 0x7BE0. Entry N sets [si+10h]=N after its gate checks (docs: Eighth pass)."
+        },
+        {
+          "offset": "0x7DF0",
+          "type": "words",
+          "count": 11,
+          "name": "StyleState6FxTable",
+          "comment": "sub_7D52, state 6: di = (CurrentStyle-1)*2 (style 0 skips it, 0x7D77), `mov di,cs:[di+7DF0h]; mov [FXNumber],di` at 0x7D7E -> 11 words for styles 1..11; ends at sub_7E06."
+        },
+        {
+          "offset": "0x881C",
+          "type": "words",
+          "count": 36,
+          "name": "StyleState42hInitTable",
+          "comment": "Read by the orphan routine 0x87CB: bx = CurrentStyle*6, `cs:[bx+881Ch]/[bx+881Eh]/[bx+8820h]` -> [si+8]/[si+1Ah]/[si+1Ch] (0x87E7-0x87F7): 12 x 3 words; ends at sub_8864."
+        },
+        {
+          "offset": "0x89AD",
+          "type": "words",
+          "count": 36,
+          "name": "StyleState6FhInitTable",
+          "comment": "Read by the orphan routine 0x895C: bx = CurrentStyle*6, `cs:[bx+89ADh]/[bx+89AFh]/[bx+89B1h]` (0x8978-0x8988): 12 x 3 words; ends at sub_89F5."
+        },
+        { "offset": "0x8BD7", "type": "padding", "length": 1, "comment": "Single filler byte between the ret at 0x8BD6 and the word-aligned ChainSineTable." },
+        {
+          "offset": "0x8BD8",
+          "type": "bytes",
+          "length": 256,
+          "name": "ChainSineTable",
+          "comment": "ProcessChains: bx = (bp<<3) + [di+0Eh]>>1, `xor bh,bh; mov al,cs:[bx+8BD8h]; cbw` at 0x9279-0x9280 -> 256 signed bytes (one sine period, amplitude 127)."
+        },
+        {
+          "offset": "0x8CD8",
+          "type": "bytes",
+          "length": 10,
+          "name": "ChainTypeSpeedTable",
+          "comment": "ChainInit/ResetChains: [di+12h] clamped to 0..9 (0x916A: >=0Ah -> 9, negative -> 4), `mov al,cs:[bx+8CD8h]; cbw` at 0x9135/0x917A -> 10 signed bytes."
+        },
+        {
+          "offset": "0x8CE2",
+          "type": "words",
+          "count": 256,
+          "name": "ChainAngleVectors",
+          "comment": "ProcessChains: `and ax,1FCh; mov bx,ax; mov dx,cs:[bx+8CE2h] / cs:[bx+8CE4h]` at 0x92BD-0x92CA (also 0x929A) -> 128 (dx,dy) word pairs, a closed loop of radius ~660."
+        },
+        { "offset": "0x8EE2", "type": "bytes", "length": 512, "name": "Unused68kResidue", "comment": "No reader (ChainAngleVectors is masked to 1FCh). Content is byte-swapped Motorola 68000 code (e.g. DF 4C FF 0F 75 4E = MOVEM.L (SP)+,D0-D7/A0-A3 ; RTS), i.e. leftover bytes from the Amiga build in unused table space. Ends at ChainBaseOffsets." },
+        {
+          "offset": "0x90E2",
+          "type": "words",
+          "count": 5,
+          "name": "ChainBaseOffsets",
+          "comment": "ChainInit/ChainRelease: `add bx,bx; add di,cs:[bx+90E2h]` (0x915E, 0x949C) - offset of chain slot N (0..4, ChainCount <= 5 at 0x914D) inside ChainBase: 0, 146h, 28Ch, 3D2h, 518h."
+        },
+        {
+          "offset": "0x90EC",
+          "type": "bytes",
+          "length": 10,
+          "name": "ChainTypeLengthTable",
+          "comment": "ChainInit: same bx (0..9) as ChainTypeSpeedTable, `mov al,cs:[bx+90ECh]; cbw` at 0x918D -> 10 bytes (0,0Ch,18h,...); ends at ResetChains (0x90F6)."
+        },
+        {
+          "offset": "0x94FC",
+          "type": "words",
+          "count": 450,
+          "name": "SineTable256",
+          "comment": "ChainTensionScale: `mov ax,cs:[bx+94FCh]` (sin) and `mov ax,cs:[bx+95B0h]` (= +90 entries, cos) at 0x9BCE/0x9BF2 with bx = 2*angle in degrees -> sin(0..449 deg) * 256, 450 words; ends at AtanTable."
+        },
+        {
+          "offset": "0x9880",
+          "type": "bytes",
+          "length": 257,
+          "name": "AtanTable",
+          "comment": "ChainTensionMagnitudeLookup/sub_9F5F: quotient of a <256 ratio, `mov al,cs:[bx+9880h]; cbw` at 0x9E7F/0x9E99/0x9F61 -> arctangent in degrees, entries 0..256 (0 -> 90 at the end); ends at SquareTable."
+        },
+        {
+          "offset": "0x9981",
+          "type": "words",
+          "count": 256,
+          "name": "SquareTable",
+          "comment": "sub_9EA3: bl = |al| / |ah|, `add bx,bx; mov dx,cs:[bx+9981h]` (0x9EB5/0x9EC0) -> 256 words (i^2 for i<128, mirrored), ending at ComputeChainTension (0x9B81)."
+        },
+        { "offset": "0xA5D3", "type": "padding", "length": 1, "comment": "Filler byte (00) between the ret at 0xA5D2 and the word-aligned sub_A5D4." },
+        {
+          "offset": "0xA91A",
+          "type": "calltable",
+          "count": 7,
+          "name": "ObjSlotTypeCallTable_A91A",
+          "comment": "`mov bx,[di+1Eh]; shl bx,1; call word ptr cs:[bx+0A91Ah]` at 0xA8F9-0xA8FE over the 10 x 20h records at shared 0x74; type field +1Eh is 0..6 (B31F/B6DE tables index it 1..6). 7 entries; the 8th word would overlap entry 3's target 0xA928."
+        },
+        {
+          "offset": "0xAE86",
+          "type": "jumptable",
+          "count": 4,
+          "name": "SignQuadrantJumpTable",
+          "comment": "`xor cx,cx` (0xAE69), +2 if ax<0, +4 if bx<0, `xchg cx,bx; jmp word ptr cs:[bx+0AE86h]` at 0xAE81 -> 4 entries; ends at entry 2's target 0xAE8E."
+        },
+        {
+          "offset": "0xB31F",
+          "type": "calltable",
+          "count": 6,
+          "name": "ObjSlotTypeCallTable_B31F",
+          "comment": "Loop over the 10 x 20h records at shared 0x74: `mov bx,[di+1Eh]; and bx,bx; je; dec bx; shl bx,1; call word ptr cs:[bx+0B31Fh]` at 0xB301-0xB30C -> types 1..6, 6 entries; ends at entry 4's target 0xB32B."
+        },
+        {
+          "offset": "0xB3BD",
+          "type": "words",
+          "count": 32,
+          "name": "ObjSlotDirFrameTable",
+          "comment": "sub_B3A3: `mov bx,[di+18h]; shl bx,1; mov bx,cs:[bx+0B3BDh]` (0xB3A6-0xB3AB); [di+18h] is a 0..31 direction (sub_AE2B result) -> 32 words; ends at sub_B3FD."
+        },
+        {
+          "offset": "0xB6DE",
+          "type": "calltable",
+          "count": 6,
+          "name": "ObjSlotTypeCallTable_B6DE",
+          "comment": "Same loop shape as ObjSlotTypeCallTable_B31F: `dec bx; shl bx,1; call word ptr cs:[bx+0B6DEh]` at 0xB6C5-0xB6CA -> types 1..6, 6 entries; ends at entry 1's target 0xB6EA."
+        },
+        {
+          "offset": "0xB733",
+          "type": "words",
+          "count": 9,
+          "name": "SpeedToFrameTable",
+          "comment": "`add bx,bx; mov ax,cs:[bx+0B733h]` at 0xAD00/0xB8F5/0xB965 with bx = |speed| clamped to 8 (0xB957), and at 0xAD69 with (|v|>>2)&~1 -> 9 words."
+        },
+        {
+          "offset": "0xB763",
+          "type": "bytes",
+          "length": 23,
+          "name": "AngleToDirTable",
+          "comment": "sub_A7AE: ax = AtanTable result (0..90) >> 2, `mov al,cs:[bx+0B763h]; cbw` at 0xA7E2 -> 23 bytes; ends at DirGrid9x9."
+        },
+        {
+          "offset": "0xB77A",
+          "type": "bytes",
+          "length": 81,
+          "name": "DirGrid9x9",
+          "comment": "sub_AE2B (si=0B77Ah at 0xA695/0xA7A6/...): dx,dy each quantised and clamped to 0..8, `mov al,cs:[bx+si]` with bx = 9*y + x (0xAE9D-0xAEA7) -> 9x9 bytes of 0..7 octant directions; ends at DirVectorsA."
+        },
+        {
+          "offset": "0xB7CB",
+          "type": "words",
+          "count": 16,
+          "name": "DirVectorsA",
+          "comment": "sub_AEB6 with si=0B7CBh (0xA87C/0xABC8/0xABEE): `and bx,7; shl bx,2; mov ax,cs:[bx+si]; mov bp,cs:[bx+si+2]` (0xAEB9-0xAEC3) -> 8 (dx,dy) pairs for one octant, rotated by the caller's quadrant."
+        },
+        { "offset": "0xB80B", "type": "words", "count": 16, "name": "DirVectorsB", "comment": "sub_AEB6 with si=0B80Bh (0xA6A3/0xA965/0xA98B) -> 8 (dx,dy) pairs." },
+        { "offset": "0xB84B", "type": "words", "count": 16, "name": "DirVectorsC", "comment": "sub_AEB6 with si=0B84Bh (0x44BD) -> 8 (dx,dy) pairs." },
+        { "offset": "0xB86B", "type": "words", "count": 16, "name": "DirVectorsD", "comment": "sub_AEB6 with si=0B86Bh (0xA703/0xAA09) -> 8 (dx,dy) pairs." },
+        { "offset": "0xB88B", "type": "padding", "length": 1, "comment": "Filler byte before the word-aligned sub_B88C." },
+        { "offset": "0xB9F1", "type": "padding", "length": 1, "comment": "Filler byte (00) between the ret at 0xB9F0 and CheckCursor (export, 0xB9F2)." },
+        {
+          "offset": "0xBB40",
+          "type": "bytes",
+          "length": 160,
+          "name": "StateCursorPriority",
+          "comment": "`mov bx,[si+10h]; mov bl,cs:[bx+0BB40h]` at 0xBB1F-0xBB22 (FindLemmingsUnderCursor), byte per state (+1 if [si+12h]&77C0h) used to index a pointer slot at shared 51Eh. 160 bytes up to RuleTable (state 0 = 1, 1-63 = 3, 96-106 = 2, others 0)."
+        },
+        {
+          "offset": "0xBBE0",
+          "type": "words",
+          "count": 556,
+          "name": "RuleTable",
+          "comment": "Export RuleTable. TryApplySkillAtCursor: skill = IconsType[icon]; bx = [si+10h]*8 + 6 - 2*(skill>>4), `mov ax,cs:[bx+0BBE0h]; test ax,1<<(skill&15)` (0xBA4C-0xBA73): per-state 64-bit mask of the skills that may be applied to a lemming in that state. 139 states x 4 words = 1112 bytes, ending exactly at the end of the code blob (0xC038)."
+        }
+      ],
+      "code": [
+        { "offset": "0x752", "kind": "jump", "comment": "CollisionType10JumpTable entry 0; Ghidra had typed these bytes as pointer data (its switch table over-ran)." },
+        {
+          "offset": "0x763",
+          "kind": "jump",
+          "comment": "Continuation of the 0x752 handler (mov ax,[si+10h]; cmp 50h..5Bh; mov bx,[FXNumber]...; add bx,50h; call TransitionLemmState; ret): the instructions before it can't be traversed because Ghidra typed 0x74A-0x762 as pointer data (see report), so traversal is resumed at the next instruction boundary."
+        },
+        {
+          "offset": "0x36E4",
+          "name": "StyleTimedExit_36E4",
+          "comment": "No caller or table entry found (searched every word in both sections). Treated as code because the module's own relocations land exactly on this decode's operand words: CurrentStyle at 0x36E6 (`mov bx,[CurrentStyle]`) and FXNumber at 0x3710 (`mov [FXNumber],17h`); ends `jmp short sub_3775`. Possibly dead code."
+        },
+        {
+          "offset": "0x3763",
+          "name": "DeadTail_3763",
+          "comment": "Unreferenced (follows the jmp at 0x3760). Decodes cleanly: `cmp [si+1Eh],63h; ja; mov bx,42h; jmp TransitionLemmState; mov bx,5Eh; jmp TransitionLemmState` - both near jumps land exactly on TransitionLemmState (0x7BD8)."
+        },
+        {
+          "offset": "0x37E5",
+          "name": "ScanTerrainUp_37E5",
+          "comment": "Unreferenced (follows the ret at 0x37E4). Code, by relocation: simple fixups at 0x37EC ([2] PMASK row width), 0x37FE ([8] PMASK segment) and 0x380B sit on this decode's operand words; the same PMASK addressing as TestTerrainBit, scanning upward bx rows."
+        },
+        {
+          "offset": "0x41D7",
+          "name": "DeadTail_41D7",
+          "comment": "Unreferenced (follows the jmp at 0x41D4). Decodes cleanly: `cmp [di+1Ah],1; je; jmp TransitionLemmState_thunkA; mov [di+1Ah],0; jmp TransitionLemmState_thunkA` - both near jumps land exactly on 0x372A."
+        },
+        {
+          "offset": "0x41E8",
+          "kind": "jump",
+          "comment": "Already a Ghidra label (loc_41E8); continues DeadTail_41D7's decode: `mov cx,7; mov dx,-4; jmp` then 0x41F1 `mov [si],cx; mov [si+2],dx; pop di; pop bx; mov [di+1Ah],0; ret`."
+        },
+        { "offset": "0x41F1", "kind": "jump", "comment": "Unreferenced tail after the jmp at 0x41EE (see DeadTail_41D7): decodes cleanly to a store/pop/ret epilogue matching loc_41CD's." },
+        {
+          "offset": "0x4F83",
+          "kind": "jump",
+          "comment": "Unreferenced (follows the ret at 0x4F82): `mov [si+22h],0; mov [si+24h],0` falling straight into loc_4F8D."
+        },
+        { "offset": "0x5EF6", "name": "LemmState23", "comment": "LemmStateDispatchTable entry 23 (and SkillActivationTable sets state 23); Ghidra had this as a 1-byte boundary-conflict label over pointer data." },
+        { "offset": "0x5F6C", "kind": "jump", "comment": "LemmState23 continuation after its CALLF at 0x5F67 (pop dx; pop cx; sub dx,8; pop bp; dec bp; jns; ret). The body before it is blocked by Ghidra pointer data at 0x5EF8-0x5F68 (see report)." },
+        { "offset": "0x5F76", "name": "LemmState23_ScanUp", "comment": "Called by LemmState23 (`call near ptr` at 0x5F16, a target the traversal cannot reach because 0x5EF8-0x5F68 is Ghidra pointer data); calls 0x5F9D in turn." },
+        { "offset": "0x6276", "kind": "jump", "comment": "Unreferenced: `mov bx,0; jmp TransitionLemmState` (jump lands exactly on 0x7BD8), immediately before loc_627C." },
+        {
+          "offset": "0x642A",
+          "kind": "jump",
+          "comment": "Unreferenced 6 bytes `mov al,es:[di]; and al,ah; ret` - the PMASK bit-test epilogue used throughout the MagnoDirProbeTable handlers around it."
+        },
+        {
+          "offset": "0x6A32",
+          "kind": "jump",
+          "comment": "Unreferenced (follows the ret at 0x6A31): `mov ax,[si+22h]; abs; sar ax,4; jmp short loc_6A47` - jump lands on existing code."
+        },
+        { "offset": "0x6D2C", "name": "LemmState35", "comment": "LemmStateDispatchTable entry 35; Ghidra had this as a 1-byte boundary-conflict label over pointer data." },
+        { "offset": "0x6DB8", "name": "LemmState36", "comment": "LemmStateDispatchTable entry 36; Ghidra had this as a 1-byte boundary-conflict label over pointer data." },
+        { "offset": "0x6DF2", "kind": "jump", "comment": "LemmState36's final `ret` after its CALLF at 0x6DED; the body before it is blocked by Ghidra pointer data at 0x6DBA-0x6DEE (see report)." },
+        {
+          "offset": "0x83D7",
+          "name": "DeadActivationTail_83D7",
+          "comment": "Unreferenced (follows the ret at 0x83D6). Code, by relocation: simple fixup at 0x83D9 on `mov byte ptr [1E1h],0`; then stc/ret - the failure tail shape of the SkillActivationTable routines."
+        },
+        {
+          "offset": "0x87CB",
+          "name": "ActivateStyleState42h",
+          "comment": "No caller found. Code, by relocation: CurrentStyle relocs at 0x87CC/0x87D6/0x8804 and DRAW at 0x880C sit on this decode's operand words. Sets [si+10h] = 42h + CurrentStyle (the per-style variant of state 66) from StyleState42hInitTable - same shape as the SkillActivationTable routines."
+        },
+        {
+          "offset": "0x895C",
+          "name": "ActivateStyleState6Fh",
+          "comment": "No caller found. Code, by relocation: CurrentStyle relocs at 0x895D/0x8967/0x8995 and DRAW at 0x899D. Sets [si+10h] = 6Fh + CurrentStyle from StyleState6FhInitTable."
+        },
+        {
+          "offset": "0x91CB",
+          "name": "ChainSetLength_91CB",
+          "comment": "No caller found; ends in retf like the neighbouring Chain* exports. Uses ChainBaseOffsets exactly as ChainInit does (`add bx,bx; add di,cs:[bx+90E2h]`), clamps ax to 43h and stores [di+14h]. Possibly a dropped export."
+        },
+        {
+          "offset": "0x93A4",
+          "name": "ChainAttachLemmings_93A4",
+          "comment": "No caller found; ends in retf. Code, by relocation: simple fixups at 0x93A5 ([1E2h] ChainCount) and 0x93B0 ([0Ah] TotalReleased), Lemmings reloc at 0x93AC. Walks all lemmings, calls sub_93D5 and TransitionLemmState(4Fh). Possibly a dropped export."
+        },
+        { "offset": "0xA46E", "kind": "jump", "comment": "Unreferenced `pop dx; pop bx; ret` epilogue." },
+        { "offset": "0xA4A4", "kind": "jump", "comment": "Unreferenced `xor bp,bp; xor ax,ax; jmp short` (lands on existing code at 0xA4FE)." },
+        { "offset": "0xAE09", "name": "ShiftRightDxAx_AE09", "comment": "Unreferenced: `sar dx,1; rcr ax,1; loop; ret` - the right-shift twin of sub_AE02 (`shl ax,1; rcl dx,1; loop; ret`) directly above it." },
+        { "offset": "0xAEEA", "name": "TraceTerrainLine_AEEA", "comment": "Far-called from inside the module: `CALLF 0AEEAh,0000h` at 0xA973/0xAA17/0xABD6 (segment word patched by a mode-2 simple relocation). The disassembler does not follow intra-module CALLF targets, so the entry is declared here. push bp/mov bp,sp frame, walks a line testing PMASK, ends in retf." },
+        { "offset": "0xB36A", "name": "ObjSlotDraw_B36A", "comment": "No caller found. Code, by relocation: AddBOB name reloc at 0xB37C/0xB37E on its CALLF. Same shape as the ObjSlotTypeCallTable_B31F handlers (draw an object record with AddBOB)." },
+        {
+          "offset": "0xB727",
+          "kind": "jump",
+          "comment": "Continuation of sub_B6EB after `mov word ptr [si+28h],0C001h` at 0xB722 (whose bytes overlap a Ghidra undefined2 item at 0xB723): mov [si+2Ah],0; mov [si+2Ch],cx; mov [si+2Eh],dx; then loc_B732 ret."
+        },
+        {
+          "offset": "0xB89F",
+          "name": "ChainImpulseHelper_B89F",
+          "comment": "No caller found. Decodes cleanly (push ax; sar [bx+14h],7; sar [si+16h],7; ret) immediately before ApplyChainReleaseImpulse, using the same chain-record fields."
+        },
+        {
+          "offset": "0xB973",
+          "name": "ChainSegmentsToSprites_B973",
+          "comment": "No caller found. Decodes cleanly to a loop over chain segments ([di+12h] count, lea di,[di+38h]) ending in ret, and uses SpeedToFrameTable via `mov bx,0B733h` (0xB9DB)."
+        }
+      ]
+    },
+    "shared": {
+      "data": [
+        {
+          "offset": "0x0",
+          "type": "bytes",
+          "length": 1,
+          "name": "ProcessBusy",
+          "comment": "Reentrancy flag: ProcessLemmings sets byte [0] = 0FFh on entry (0x253) and 0 on exit (0x291); DrawLemmSprites does the same (0xA53/0xC8D)."
+        },
+        { "offset": "0x1", "type": "bytes", "length": 1, "name": "fNuke", "comment": "Export fNuke; byte, cleared by InitProcess (0x8E)." },
+        {
+          "offset": "0x2",
+          "type": "words",
+          "count": 4,
+          "name": "PMASK",
+          "comment": "Export PMASK - the terrain presence bitmap descriptor: +0 = bytes per row (`mov ax,[2]; mul dx` in TestTerrainBit, 0xD2B), +6 = bitmap segment (`mov es,[8]`, 0xD3C). +2/+4 are not read by this module."
+        },
+        {
+          "offset": "0xA",
+          "type": "words",
+          "count": 1,
+          "name": "TotalReleased",
+          "comment": "Export; word (InitProcess 0x47, InitALemming `inc word ptr [0Ah]` 0x1FC, ProcessLemmings loop count 0x25B)."
+        },
+        { "offset": "0xC", "type": "words", "count": 1, "name": "TotalIn", "comment": "Export; word (InitProcess 0x53, ProcessLemmings 0x287)." },
+        { "offset": "0xE", "type": "words", "count": 1, "name": "TotalHome", "comment": "Export; word (InitProcess 0x4D)." },
+        { "offset": "0x10", "type": "words", "count": 1, "name": "TotalLemmings", "comment": "Export; word, initialised to 100." },
+        { "offset": "0x12", "type": "words", "count": 1, "name": "LemmingDelay", "comment": "Export; word, initialised to 20." },
+        { "offset": "0x14", "type": "words", "count": 1, "name": "CurrentLemDelay", "comment": "Export; word, initialised to 20." },
+        {
+          "offset": "0x16",
+          "type": "words",
+          "count": 4,
+          "name": "ClipBounds",
+          "comment": "InitProcess (0x9D-0xBE): [16h] = MAP+18h + 150h, [1Ah] = MAP+1Ah + 0B8h, [18h] = MAP+14h + 10h, [1Ch] = MAP+16h + 10h; compared against lemming x/y in sub_3EF (0x3FC-0x417) and sub_3877."
+        },
+        {
+          "offset": "0x1E",
+          "type": "words",
+          "count": 2,
+          "name": "TraceHitXY",
+          "comment": "Hit point written by TraceTerrainLine_AEEA (`mov [1Eh],cx; mov [20h],dx`) and read back by its callers (e.g. 0xA97A/0xA97E, 0x3E36/0x3E3A)."
+        },
+        {
+          "offset": "0x22",
+          "type": "words",
+          "count": 2,
+          "name": "ProbePointXY",
+          "comment": "Probe position stored by sub_502A/sub_5042 (`mov [22h],cx; mov [24h],dx` at 0x5034/0x504C) and compared in sub_394C..0x3AE0."
+        },
+        { "offset": "0x26", "type": "bytes", "length": 1, "name": "HatchState", "comment": "Byte: InitProcess sets 0FFh (0x0), flips to 0 once a hatch is found (0x3D); InitALemming increments it per opened hatch (0x140)." },
+        { "offset": "0x27", "type": "bytes", "length": 1, "name": "HatchStartDelay", "comment": "Byte: InitProcess sets 14h (0x42); InitALemming counts it down (0x108), FX 0Ch at 0Fh." },
+        { "offset": "0x28", "type": "words", "count": 1, "name": "pNextHatch", "comment": "Word cursor into HatchPtrList (InitProcess 0xB, InitALemming 0x1B3/0x1C5)." },
+        {
+          "offset": "0x2A",
+          "type": "words",
+          "count": 10,
+          "name": "HatchPtrList",
+          "comment": "InitProcess: `mov di,2Ah` (0x8) then stores one pointer per type-2 object (entrance hatch) and a 0 terminator; InitALemming walks it from `mov si,2Ah` (0x11A). Runs to nValve (0x3E): 10 words. Note sub_3877 compares dx against [30h] (0x3899), a word inside this list."
+        },
+        { "offset": "0x3E", "type": "words", "count": 1, "name": "nValve", "comment": "Export." },
+        { "offset": "0x40", "type": "words", "count": 1, "name": "pValve", "comment": "Export." },
+        { "offset": "0x42", "type": "words", "count": 10, "name": "ValveBase", "comment": "Export; 10 words up to nTeleporter (same shape as TeleporterBase)." },
+        { "offset": "0x56", "type": "words", "count": 1, "name": "nTeleporter", "comment": "Export." },
+        { "offset": "0x58", "type": "words", "count": 1, "name": "pTeleporter", "comment": "Export." },
+        {
+          "offset": "0x5A",
+          "type": "words",
+          "count": 10,
+          "name": "TeleporterBase",
+          "comment": "Export; `mov bx,5Ah` then `cmp [bx],di; add bx,2; inc cx; cmp cx,0Ah` at 0x6C7-0x6D2 -> 10 words."
+        },
+        {
+          "offset": "0x6E",
+          "type": "words",
+          "count": 1,
+          "name": "RandomSeed",
+          "comment": "sub_A44: `mov ax,[6Eh]; mov dx,5E5h; mul dx; add ax,29h; mov [6Eh],ax` - LCG state, initial value 5ACFh."
+        },
+        {
+          "offset": "0x70",
+          "type": "words",
+          "count": 1,
+          "name": "SpareBlockSeg",
+          "comment": "InitProcess (0xE6): MAP+0Eh + (MaxBlockAlloc-7Fh)*8 (paragraphs); used as a segment (`mov es,[70h]` at 0xA38)."
+        },
+        { "offset": "0x72", "type": "words", "count": 1, "name": "pNextToNuke", "comment": "Export; word (0x3BE/0x3E0)." },
+        { "offset": "0x74", "type": "words", "count": 160, "name": "ObjSlots", "comment": "10 records of 20h bytes: InitProcess `mov si,74h; mov cx,0Ah; ...; add si,20h` (0x6A-0x7D); the ObjSlotTypeCallTable loops use the same base/count. Type field +1Eh, active flag +1Ah." },
+        { "offset": "0x1B4", "type": "bytes", "length": 36, "name": "MarkerSlots", "comment": "6 records of 6 bytes (flag byte, counter byte, x word, y word): `mov si,1B4h; mov cx,6` at 0xB43B; InitProcess zeroes 24h bytes from 1B4h (0x60-0x68)." },
+        { "offset": "0x1D8", "type": "bytes", "length": 3, "name": "SkillCooldownFlags", "comment": "Three bytes set to 1 by InitProcess (0x7F/0x84/0x89) and gated on by SkillActivationTable routines (e.g. 0x4DD2, 0x4826, 0x378B)." },
+        { "offset": "0x1DB", "type": "words", "count": 1, "name": "FanPower", "comment": "Export; word (0x9BA6...)." },
+        {
+          "offset": "0x1DD",
+          "type": "words",
+          "count": 2,
+          "name": "FanVector",
+          "comment": "Words 1DDh/1DFh used alongside FanPower (0x9BA9, 0x9FF0; [1DFh] set to 0FF6Ah at 0x5935)."
+        },
+        {
+          "offset": "0x1E1",
+          "type": "bytes",
+          "length": 1,
+          "name": "TransitionCategory",
+          "comment": "Byte: TransitionLemmState `mov bl,[1E1h]; and bx,3` indexes TransitionCategoryCallTable (0x7BF5); the SkillActivationTable routines set it to 0/1."
+        },
+        { "offset": "0x1E2", "type": "words", "count": 1, "name": "ChainCount", "comment": "Export; ChainInit allows at most 5 (0x914D)." },
+        {
+          "offset": "0x1E4",
+          "type": "words",
+          "count": 11,
+          "name": "ChainReleaseList",
+          "comment": "ChainRelease: `mov word ptr [1E4h],0FFFFh` (0x94A5), `mov di,1E4h` then scans words until -1 (0x94BC-0x94CD). Runs to LemmingLoadList: 11 words."
+        },
+        {
+          "offset": "0x1FA",
+          "type": "bytes",
+          "length": 161,
+          "name": "LemmingLoadList",
+          "comment": "Export. sub_7E60: count byte, then 5-byte records (id byte, two words copied to [si+16h]/[si+18h]) stepped by `add di,5` (0x7E62-0x7E7C). 1 + 32*5 bytes, ending exactly at IconsType."
+        },
+        {
+          "offset": "0x29B",
+          "type": "words",
+          "count": 8,
+          "name": "IconsType",
+          "comment": "Export. TryApplySkillAtCursor: `add bx,bx; mov bx,[bx+29Bh]` (0xBA45) - skill id per panel icon; 8 panel icons (initial values 2,1Dh,1Ah,14h,0Fh,15h,1Fh,4)."
+        },
+        { "offset": "0x2AB", "type": "padding", "length": 1, "comment": "Filler byte aligning the following words." },
+        {
+          "offset": "0x2AC",
+          "type": "words",
+          "count": 3,
+          "name": "ObjMotionParams",
+          "comment": "Words written by the object-slot handlers (`mov [2ACh],40h/9`, `mov [2AEh],6` at 0xA639-0xA6E6) and read by sub_A7AE (0xA7ED-0xA813); [2B0h] at 0xA745."
+        },
+        { "offset": "0x2B2", "type": "bytes", "length": 540, "name": "BigObjSlots", "comment": "2 records of 10Eh bytes: sub_A612 `mov si,2B2h; mov cx,2; ...; add si,10Eh` (0xA613-0xA61E); InitProcess zeroes 21Ch bytes from 2B2h (0x93-0x9B)." },
+        { "offset": "0x4CE", "type": "bytes", "length": 42, "name": "BigObjWorkBuffer", "comment": "`mov si,4CEh` at 0xB4CA/0xB4D1 (sub_B565 and the following loop); runs to PointListBufferPtr." },
+        {
+          "offset": "0x4F8",
+          "type": "pointers",
+          "count": 1,
+          "name": "PointListBufferPtr",
+          "comment": "One-entry pointer table for DrawPointList: `mov si,4F8h; mov word ptr [si],4FAh` (0xB547-0xB54A), then callf DrawPointList; the stored 4FAh is also covered by the shared chunk's only simple relocation (0x4F8)."
+        },
+        { "offset": "0x4FA", "type": "bytes", "length": 36, "name": "PointListBuffer", "comment": "Chain-code record built at runtime by sub_B5ED (`mov di,4FAh; stosb; stosw...`, 0xB602) in the same format as PointListState32's records." },
+        {
+          "offset": "0x51E",
+          "type": "words",
+          "count": 5,
+          "name": "CursorLemmings",
+          "comment": "FindLemmingsUnderCursor zeroes 51Eh..526h (0xBAA9-0xBAC1) and stores a lemming pointer per StateCursorPriority slot (`mov [bx+51Eh],si`, 0xBB34); CheckCursor walks them from 526h down (`sub di,2`, 5 entries). Ends at the end of the shared chunk (528h)."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,775 @@
+{
+  "comment": "Structures owned by the L2.RKO pass (Phase C). Rendered into asm/structs.inc with structs.json. Format: docs/asm/README.md. Evidence offsets are L2.RKO code-blob offsets unless stated.",
+  "structs": {
+    "LevelObj": {
+      "size": "0x16",
+      "comment": "Header of one placed level object in ObjList (shared 0x2CD1..pObjList), built by BuildObjectInstance (0x17DB-0x1801) from a level L2BO placement and its style L2OB definition; followed by partCount 8-byte ObjectPiece records (structs.vga.json). Bytes +6..+15h are a verbatim copy of L2OB header bytes 04h..13h (type-specific data + sound id); the per-type init handlers (ObjectInitHandlers 0x3CD9) overwrite some of them with runtime state. Typed overlays: LevelObjSlider, LevelObjOsc, LevelObjFill.",
+      "fields": [
+        {
+          "name": "partCount",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "number of ObjectPiece records emitted (pieces x repeats), not L2OB's subentry count"
+        },
+        {
+          "name": "recSize",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "byte length of this record incl. parts (next = this + recSize, 0x3CD3)"
+        },
+        {
+          "name": "objType",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "L2OB type (index into ObjectInitHandlers 0x3CAF / ObjectTypeSpriteSet 0x1D0E)"
+        },
+        {
+          "name": "state",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "L2OB +04h; runtime: active flag (tick handlers), chain number (type 0, 0x3CFE), sequence number (type 0Dh)"
+        },
+        {
+          "name": "arg08",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "L2OB +06h (type-specific)"
+        },
+        {
+          "name": "arg0A",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "L2OB +08h; low byte = anim set for ResolveAnimSetId id FDh (0x1DA3)"
+        },
+        {
+          "name": "arg0C",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "L2OB +0Ah; bit 1 = valve not registered (0x3D9B) / stop when animation done (0x3FF4)"
+        },
+        {
+          "name": "arg0E",
+          "offset": "0x0E",
+          "type": "word",
+          "comment": "L2OB +0Ch; low byte = anim set for ResolveAnimSetId id FEh (0x1D9F)"
+        },
+        {
+          "name": "arg10",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "L2OB +0Eh (type-specific)"
+        },
+        {
+          "name": "fxFrame",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "L2OB +10h: frame of part 0 at which fxSound is queued (0x3E6A, 0x3EC2)"
+        },
+        {
+          "name": "fxSound",
+          "offset": "0x14",
+          "type": "word",
+          "comment": "L2OB +12h: sound effect id, copied to FXNumber (0x3E76)"
+        }
+      ]
+    },
+    "LevelObjSlider": {
+      "size": "0x16",
+      "comment": "LevelObj overlay for object types 1 and 7 (ObjInitSliderLimits 0x3D29, ObjInitType7 0x3D5A), moved by CheckBackCollisionHandler_Dec1/Inc1/Dec2/Inc2 and ticked by TickDelayedSpriteAnim(2) (0x3ECE/0x3F10).",
+      "fields": [
+        {
+          "name": "partCount",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "recSize",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "objType",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "active",
+          "offset": "0x06",
+          "type": "byte",
+          "comment": "animation running (cleared when AnimateSpriteObject finishes, 0x3EE9)"
+        },
+        {
+          "name": "countdown",
+          "offset": "0x07",
+          "type": "byte",
+          "comment": "ticks before the animation starts (0x3EEE)"
+        },
+        {
+          "name": "movingPart",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "-> the ObjectPiece whose x is moved (last part for type 1, second-to-last for type 7)"
+        },
+        {
+          "name": "minX",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "x of part 0 + 0Ch (type 1) / + 10h (type 7)"
+        },
+        {
+          "name": "maxX",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "x of the part before movingPart - 1Ch (type 1) / - 30h (type 7)"
+        },
+        {
+          "name": "arg0E",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "arg10",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "fxFrame",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "fxSound",
+          "offset": "0x14",
+          "type": "word"
+        }
+      ]
+    },
+    "LevelObjOsc": {
+      "size": "0x16",
+      "comment": "LevelObj overlay for TickOscillatingObject (ObjectTickHandlers slot 7, 0x3F37); ObjInitType10 (0x3D8F) starts it idle (state 1) going forward (dir 1).",
+      "fields": [
+        {
+          "name": "partCount",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "recSize",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "objType",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "animState",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "index into ObjectAnimStateTable (0x3FDA): 0/1 idle, 2 forward, 3 oscillate, 4 forward to end, 5 backward"
+        },
+        {
+          "name": "stepCount",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "oscillation steps left (14h)"
+        },
+        {
+          "name": "loFrame",
+          "offset": "0x0A",
+          "type": "word"
+        },
+        {
+          "name": "hiFrame",
+          "offset": "0x0C",
+          "type": "word"
+        },
+        {
+          "name": "arg0E",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "animDir",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "+1 forward (AnimateObject), -1 backward (AnimateObjectReverse)"
+        },
+        {
+          "name": "fxFrame",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "fxSound",
+          "offset": "0x14",
+          "type": "word"
+        }
+      ]
+    },
+    "LevelObjFill": {
+      "size": "0x1A",
+      "comment": "LevelObj overlay for object type 0Fh (ObjInitFillEmitter 0x3DDD, TickFillEmitter 0x4015), plus the first part's x/y.",
+      "fields": [
+        {
+          "name": "partCount",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "recSize",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "objType",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "active",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "emitting; 0 = idle (block marked dir 1 / active 1, 0x40E4)"
+        },
+        {
+          "name": "emitDX",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "L2OB +06h: emit point x offset from part 0"
+        },
+        {
+          "name": "emitDY",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "L2OB +08h: emit point y offset from part 0"
+        },
+        {
+          "name": "fillBlock",
+          "offset": "0x0C",
+          "type": "word",
+          "comment": "-> claimed FillBlock in FillTable"
+        },
+        {
+          "name": "arg0E",
+          "offset": "0x0E",
+          "type": "word"
+        },
+        {
+          "name": "arg10",
+          "offset": "0x10",
+          "type": "word"
+        },
+        {
+          "name": "fxFrame",
+          "offset": "0x12",
+          "type": "word"
+        },
+        {
+          "name": "fxSound",
+          "offset": "0x14",
+          "type": "word"
+        },
+        {
+          "name": "part0X",
+          "offset": "0x16",
+          "type": "word",
+          "comment": "first ObjectPiece x"
+        },
+        {
+          "name": "part0Y",
+          "offset": "0x18",
+          "type": "word",
+          "comment": "first ObjectPiece y"
+        }
+      ]
+    },
+    "CollIndexEntry": {
+      "size": "0x04",
+      "comment": "CollIndex (shared 3CD1h, up to 64) entry, appended by EmitObjectPiece for pieces with flag 800h (0x185F-0x1873). The entry index is stored in the piece's map cells (word 0 bits 6-11) and read back by CheckBackCollision (0x3B7C).",
+      "fields": [
+        {
+          "name": "obj",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "-> LevelObj"
+        },
+        {
+          "name": "collType",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "L2OB subentry byte 0 (interaction type): index into ObjectTickHandlers (0x3E7C) and CheckBackCollisionTable (0x3B91)"
+        }
+      ]
+    },
+    "FillBlock": {
+      "size": "0x1E8",
+      "comment": "One of the 4 FillTable blocks (shared 4CBAh): particle emitter state of a FILLER/SAND POURER/GLUE POURER or a fill object. Walked by ProcessFillParticles (0x33A9).",
+      "fields": [
+        {
+          "name": "active",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "0 free, 1 active, -1 released, 4 all particles settled (0x33EA)"
+        },
+        {
+          "name": "numPoints",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "points emitted, max 4Eh (0x4035)"
+        },
+        {
+          "name": "dir",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "dir value given to new points"
+        },
+        {
+          "name": "material",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "0/1/2: PointMoveTables index (0x33C2)"
+        },
+        {
+          "name": "points",
+          "offset": "0x08",
+          "type": "bytes",
+          "size": "0x1E0",
+          "comment": "80 FillPoint records"
+        }
+      ]
+    },
+    "FillPoint": {
+      "size": "0x06",
+      "comment": "One fill particle (FillBlock.points). x = y = 0: empty slot.",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "dir",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "-1 / other: selects the PointMoveTable half (0x3443); 0 = settled into terrain (0x360E)"
+        }
+      ]
+    },
+    "FillStepFrame": {
+      "size": "0x06",
+      "comment": "Stack frame ProcessFillParticles builds for StepFillParticle and the FillParticle* handlers (push table / push 0 / push cx / mov bp,sp, 0x33C7-0x33D3).",
+      "fields": [
+        {
+          "name": "loopCount",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "moved",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "points moved this tick; 0 -> block finished (0x33E5)"
+        },
+        {
+          "name": "moveTable",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "PointMoveTable0/1/2 base"
+        }
+      ]
+    },
+    "TribeLevelRecord": {
+      "size": "0x04",
+      "comment": "Per-level progress entry: shared 0x291B + 4*(tribe*10+level), 120 entries + last-tribe word = the 1E2h-byte SAVE.DAT slot (LevelResultsScreen 0xCFC-0xD26).",
+      "fields": [
+        {
+          "name": "saved",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "best number of lemmings saved; 0 = level not completed"
+        },
+        {
+          "name": "medal",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "0 none, 1 bronze, 2 silver, 3 gold"
+        }
+      ]
+    },
+    "GalScreenFrame": {
+      "size": "0x08",
+      "comment": "BP frame of the frontend screen routines (push bp / mov bp,sp; called near with one far-pointer argument, ret 4).",
+      "fields": [
+        {
+          "name": "savedBP",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "retAddr",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "pBlock",
+          "offset": "0x04",
+          "type": "far",
+          "comment": "the GAL parameter block (DS:GALData), passed to gal and handed to named calls as DS:SI"
+        }
+      ]
+    },
+    "GalScriptRec": {
+      "size": "0x06",
+      "comment": "GalScriptTable8/GalScriptTable5 record: gal's AX/BX/DX (0x799-0x7A0, 0xC12-0xC19).",
+      "fields": [
+        {
+          "name": "script",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "paramBX",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "paramDX",
+          "offset": "0x04",
+          "type": "word"
+        }
+      ]
+    },
+    "GalPrefsBlock": {
+      "size": "0x0E",
+      "comment": "GAL parameter block as PREFS.GAL sees it (PreferencesScreen 0xACA-0xB56); +0..+6 mirror IniInput..IniSoundFX, so SetSensitivity takes either (SI = IniInput, or the block from PREFS.GAL's named call).",
+      "fields": [
+        {
+          "name": "input",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "sensitivity",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "0..2"
+        },
+        {
+          "name": "music",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "soundFX",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "cheat",
+          "offset": "0x08",
+          "type": "word"
+        },
+        {
+          "name": "cheatShown",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "1 when IniCheat != -1"
+        },
+        {
+          "name": "mono",
+          "offset": "0x0C",
+          "type": "word"
+        }
+      ]
+    },
+    "GalResultsBlock": {
+      "size": "0x0C",
+      "comment": "GAL parameter block for the level-results script (LevelResultsScreen 0xC95-0xD29).",
+      "fields": [
+        {
+          "name": "saved",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "TotalHome"
+        },
+        {
+          "name": "tribeDone",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "1 on level 9 when cheating or all earlier levels have a medal"
+        },
+        {
+          "name": "available",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "lemmings at start (0x2B01)"
+        },
+        {
+          "name": "toLose",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "LemmsToLose"
+        },
+        {
+          "name": "medal",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "out: medal earned"
+        },
+        {
+          "name": "action",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "out: 1 menu, 2 replay, 4 trophy, else next level"
+        }
+      ]
+    },
+    "GalLevelSelBlock": {
+      "size": "0x06",
+      "comment": "GAL parameter block for the level-select script (LevelSelectScreen 0xE02-0xE0F); LEVEL.GAL's named call createsmallmap reads the same tribe/level words (CreateSmallMap 0xEE2/0xEF2).",
+      "fields": [
+        {
+          "name": "tribe",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "in: tribe; out: chosen level"
+        },
+        {
+          "name": "level",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "maxLevel",
+          "offset": "0x04",
+          "type": "word"
+        }
+      ]
+    },
+    "GalPracticeBlock": {
+      "size": "0x12",
+      "comment": "GAL parameter block after the practice-level script (ColdStart 0x1F7-0x1FA).",
+      "fields": [
+        {
+          "name": "choice",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "level",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "practice level 0..19 -> levels\\level9nn"
+        }
+      ]
+    },
+    "GalSaveBlock": {
+      "size": "0x4B0",
+      "comment": "GAL parameter block for LOAD.GAL/SAVE.GAL (LoadGameScreen, SaveGameScreen); SAVE.GAL's named call getinput edits a slot name through +0..+0Ch (GetInput 0x2482).",
+      "fields": [
+        {
+          "name": "bufStart",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "edit buffer: offset relative to the block on the first call, then absolute (0x24A3-0x24A7)"
+        },
+        {
+          "name": "editState",
+          "offset": "0x02",
+          "type": "word",
+          "comment": "0 start, 1 editing, 2 done (Enter or Esc)"
+        },
+        {
+          "name": "bufEnd",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "bufStart + 14h: last cursor position"
+        },
+        {
+          "name": "cursor",
+          "offset": "0x06",
+          "type": "word"
+        },
+        {
+          "name": "oldInt9",
+          "offset": "0x08",
+          "type": "far",
+          "comment": "INT 09h vector saved on the first call, reinstalled when done"
+        },
+        {
+          "name": "underCursor",
+          "offset": "0x0C",
+          "type": "byte",
+          "comment": "character hidden by the '_' cursor"
+        },
+        {
+          "name": "slot",
+          "offset": "0x64",
+          "type": "word",
+          "comment": "chosen slot 1..8"
+        },
+        {
+          "name": "confirmed",
+          "offset": "0x6E",
+          "type": "word",
+          "comment": "0 = cancelled"
+        },
+        {
+          "name": "slotNames",
+          "offset": "0x3E8",
+          "type": "bytes",
+          "size": "0xC8",
+          "comment": "8 x 25-byte slot names"
+        }
+      ]
+    },
+    "AllocTableRec": {
+      "size": "0x08",
+      "comment": "SessionAllocTable/LevelAllocTable record (AllocMemoryTable 0x1174-0x1196).",
+      "fields": [
+        {
+          "name": "handleVar",
+          "offset": "0x00",
+          "type": "far",
+          "comment": "-> word receiving the AllocMem handle; null ends the table"
+        },
+        {
+          "name": "sizeLow",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "sizeHigh",
+          "offset": "0x06",
+          "type": "word"
+        }
+      ]
+    },
+    "SpriteFileLoadRec": {
+      "size": "0x07",
+      "comment": "SpriteFileLoadList record (LoadGlobalSpriteFiles 0x1B87-0x1B98).",
+      "fields": [
+        {
+          "name": "loadType",
+          "offset": "0x00",
+          "type": "byte",
+          "comment": "SpriteFileLoadHandlers index"
+        },
+        {
+          "name": "fileName",
+          "offset": "0x01",
+          "type": "word",
+          "comment": "shared-chunk offset of the file name"
+        },
+        {
+          "name": "dest",
+          "offset": "0x03",
+          "type": "far",
+          "comment": "-> memory handle word; null ends the list"
+        }
+      ]
+    },
+    "LemmAnimEntry": {
+      "size": "0x05",
+      "comment": "LemmingLoadList entry after its count byte (AddLemmingAnim 0x1DC5-0x1DCC; far pointer filled by LoadLemmingSection 0x1F5B).",
+      "fields": [
+        {
+          "name": "animId",
+          "offset": "0x00",
+          "type": "byte",
+          "comment": "VLEMMS LMxx section number"
+        },
+        {
+          "name": "frames",
+          "offset": "0x01",
+          "type": "far",
+          "comment": "loaded animation data"
+        }
+      ]
+    },
+    "HotkeyRec": {
+      "size": "0x05",
+      "comment": "KeyboardISR hotkey table record (0x2381-0x2392); scanCode 0 ends the table.",
+      "fields": [
+        {
+          "name": "scanCode",
+          "offset": "0x00",
+          "type": "byte"
+        },
+        {
+          "name": "handler",
+          "offset": "0x01",
+          "type": "far"
+        }
+      ]
+    },
+    "IconRect": {
+      "size": "0x08",
+      "comment": "Hit rectangle tested by CheckIcons (0x336C-0x3388); x = -1 ends the table.",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "w",
+          "offset": "0x04",
+          "type": "word"
+        },
+        {
+          "name": "h",
+          "offset": "0x06",
+          "type": "word"
+        }
+      ]
+    },
+    "IniKey": {
+      "size": "0x12",
+      "comment": "IniKeyTable record (ParseIniKeys 0x4296-0x4312); pValue 0 ends the table.",
+      "fields": [
+        {
+          "name": "keyName",
+          "offset": "0x00",
+          "type": "string",
+          "size": "0x10",
+          "comment": "NUL-padded key"
+        },
+        {
+          "name": "pValue",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "-> value word, or string buffer for a quoted value"
+        }
+      ]
+    },
+    "DigiFXEntry": {
+      "size": "0x04",
+      "comment": "DigiFXOffsets entry: dword offset of a sample in the .VOC bank (PlayFX 0x4828, IntroPlayFX 0x468C); the next entry's offset gives the size (CopySampleAndTriggerSB 0x46B1).",
+      "fields": [
+        {
+          "name": "offLow",
+          "offset": "0x00",
+          "type": "word"
+        },
+        {
+          "name": "offHigh",
+          "offset": "0x02",
+          "type": "word"
+        }
+      ]
+    }
+  }
+}

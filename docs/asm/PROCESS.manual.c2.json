@@ -1,0 +1,962 @@
+{
+ "module": "PROCESS",
+ "sections": {
+  "code": {
+   "code": [
+    {
+     "offset": "0x8027",
+     "name": "ActivateSkater",
+     "comment": "ActivateSkater: SkillActivationTable entry 10 (SKATER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 80h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): y &= ~7, state 0Ah, [si+22h] = -1 (0x8044-0x804D)."
+    },
+    {
+     "offset": "0x8059",
+     "name": "ActivateKayak",
+     "comment": "ActivateKayak: SkillActivationTable entry 11 (KAYAK).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 / 0 on refusal | Destroys: AX, BX, ES (IsWaterAt) (TransitionLemmState saves all)\nDetails: Only if IsWaterAt at (x,y) returns CF (GetPureCollision class 1, water; 0x37B1-0x37BD): y &= ~7, state 0Bh, [si+24h] = 1. Otherwise refuse (0x8078)."
+    },
+    {
+     "offset": "0x807F",
+     "name": "ActivateSwimmer",
+     "comment": "ActivateSwimmer: SkillActivationTable entry 12 (SWIMMER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 4000h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): y &= ~7, state 0Ch, flag 4000h (0x80A0-0x80A9)."
+    },
+    {
+     "offset": "0x80B5",
+     "name": "ActivateRoller",
+     "comment": "ActivateRoller: SkillActivationTable entry 13 (ROLLER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 when resuming from state 136 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: [si+2Ch] byte = 0, state 0Dh. If the old state was 88h (136, ActivateState136RollerLaunch) only clears [si+30h..36h] and returns category 0 (0x80ED); otherwise [si+22h] = +-40h by facing, clears [si+24h] and [si+30h..36h]."
+    },
+    {
+     "offset": "0x8102",
+     "name": "ActivateState136RollerLaunch",
+     "comment": "ActivateState136RollerLaunch: SkillActivationTable entry 136 (internal ROLLER airborne state).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 0 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 88h, [si+2Ch] byte = 0, ClampVelocityTo5 (clamps [si+22h]/[si+24h] to +-5), then ApplyChainReleaseImpulse with those as the velocity (0x810E-0x8114). ActivateRoller treats 136 as 'resume rolling' (0x80C1)."
+    },
+    {
+     "offset": "0x811E",
+     "name": "ActivateMagicCarpet",
+     "comment": "ActivateMagicCarpet: SkillActivationTable entry 14 (MAGIC CARPET).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 0Eh, clears [si+22h]/[si+24h]/[si+26h] (fan-drift velocity and angle, see FanDriftMagicCarpet)."
+    },
+    {
+     "offset": "0x8135",
+     "name": "ActivateClubBasher",
+     "comment": "ActivateClubBasher: SkillActivationTable entry 15 (CLUB BASHER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 0Fh, no gate."
+    },
+    {
+     "offset": "0x8141",
+     "name": "ActivateThrower",
+     "comment": "ActivateThrower: SkillActivationTable entry 16 (THROWER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 for the RUNNER variant; CF set if no free object slot, and then TransitionCategory is not written (keeps its previous value; 0x8144 jumps straight to ret) | Destroys: AX, CX, DI (DI = the claimed slot; TransitionLemmState saves all)\nDetails: ClaimObjSlot (0xA5F5) -> DI; [si+22h] = slot, slot type [1Eh] = 2 (thrown object), [1Ah] = 1 (claimed), [18h] = 0; state 10h; [si+26h] = copy of the flags. With the RUNNER flag 1000h it sets its own animation (LookupLemmingAnim with AL=10h, hit box 10h x 0Ah, offset (-7,-0Ah), frame 14h, [si+24h] = 3) and returns category 0 (0x816F-0x819C)."
+    },
+    {
+     "offset": "0x81A3",
+     "name": "ActivateDigger",
+     "comment": "ActivateDigger: SkillActivationTable entry 17 (DIGGER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 11h, no gate."
+    },
+    {
+     "offset": "0x81AF",
+     "name": "ActivateClimber",
+     "comment": "ActivateClimber: SkillActivationTable entry 18 (CLIMBER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 2000h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): state 12h, flag 2000h."
+    },
+    {
+     "offset": "0x81DD",
+     "name": "ActivateBuilder",
+     "comment": "ActivateBuilder: SkillActivationTable entry 19 (BUILDER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 13h, [si+22h] = 0Ch (brick count, 0x81E2)."
+    },
+    {
+     "offset": "0x81EE",
+     "name": "ActivateBasher",
+     "comment": "ActivateBasher: SkillActivationTable entry 20 (BASHER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 14h, no gate."
+    },
+    {
+     "offset": "0x81FA",
+     "name": "ActivateMiner",
+     "comment": "ActivateMiner: SkillActivationTable entry 21 (MINER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 15h, no gate."
+    },
+    {
+     "offset": "0x8206",
+     "name": "ActivateFloater",
+     "comment": "ActivateFloater: SkillActivationTable entry 22 (FLOATER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 400h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): state 16h, flag 400h, [si+22h] = 0."
+    },
+    {
+     "offset": "0x8239",
+     "name": "ActivateBlocker",
+     "comment": "ActivateBlocker: SkillActivationTable entry 51 (BLOCKER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1; CF set when StampBlockerField refuses | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: StampBlockerField (other half of the module) gates it with CF; then state 33h."
+    },
+    {
+     "offset": "0x824A",
+     "name": "ActivateExploder",
+     "comment": "ActivateExploder: SkillActivationTable entry 24 (EXPLODER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click/falling) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path: refuse if fuse flag 800h is set, else set it and [si+20h] = 4Bh (75-tick fuse, 0x8263). Tick path: state 18h; if the fall distance [si+1Eh] is nonzero it also sets frame 10h and flag 8000h and returns category 2 (0x8282-0x828B)."
+    },
+    {
+     "offset": "0x8292",
+     "name": "ActivateMagnoBooter",
+     "comment": "ActivateMagnoBooter: SkillActivationTable entry 25 (MAGNO BOOTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 19h, clears [si+22h], [si+24h], [si+2Eh]."
+    },
+    {
+     "offset": "0x82AD",
+     "name": "ActivateBazooka",
+     "comment": "ActivateBazooka: SkillActivationTable entry 26 (BAZOOKA).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 1Ah, [si+24h] = 5."
+    },
+    {
+     "offset": "0x82BE",
+     "name": "ActivateSpearer",
+     "comment": "ActivateSpearer: SkillActivationTable entry 27 (SPEARER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 for the RUNNER variant; CF set if no free object slot | Destroys: AX, CX, DI (DI = the claimed slot; TransitionLemmState saves all)\nDetails: Same shape as ActivateThrower: ClaimObjSlot, [si+22h] = slot, slot [1Ah] = 1, type [1Eh] = 3 (spear); state 1Bh; RUNNER variant (flag 1000h) sets its own animation (0x82E0-0x830D)."
+    },
+    {
+     "offset": "0x8322",
+     "name": "ActivateFencer",
+     "comment": "ActivateFencer: SkillActivationTable entry 28 (FENCER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 1Ch, no gate."
+    },
+    {
+     "offset": "0x832E",
+     "name": "ActivateStomper",
+     "comment": "ActivateStomper: SkillActivationTable entry 29 (STOMPER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 1Dh, no gate."
+    },
+    {
+     "offset": "0x833A",
+     "name": "ActivateSkier",
+     "comment": "ActivateSkier: SkillActivationTable entry 30 (SKIER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted; [1E1h] TransitionCategory = 1 always | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: [si+2Ch] byte = 0, state 1Eh; unless the old state was 87h (135, ActivateState135SkierLaunch) sets [si+22h] = 20h, negated unless dir == 1, and clears [si+24h], [si+30h..38h] (0x834B-0x836A). Not a twin of ActivateRoller: on resume from 87h nothing is cleared and the category is still 1 (0x836D), whereas ActivateRoller clears the history and returns category 0 when resuming from 88h; the roller also uses +-40h by dir's sign and does not clear scratch38."
+    },
+    {
+     "offset": "0x8374",
+     "name": "ActivateState135SkierLaunch",
+     "comment": "ActivateState135SkierLaunch: SkillActivationTable entry 135 (internal SKIER airborne state).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 0 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Twin of ActivateState136RollerLaunch: state 87h, ClampVelocityTo5 clamp, ApplyChainReleaseImpulse([si+22h],[si+24h])."
+    },
+    {
+     "offset": "0x8390",
+     "name": "ActivateStacker",
+     "comment": "ActivateStacker: SkillActivationTable entry 31 (STACKER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 when facing left | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 1Fh, [si+22h] = 0Ch (block count). Facing left (0x839F) it sets its own animation (LookupLemmingAnim AL=1Fh, frame 10h, hit box 10h x 0Dh, offset (-8,-0Bh)) and returns category 0."
+    },
+    {
+     "offset": "0x83DE",
+     "name": "ActivatePoleVaulter",
+     "comment": "ActivatePoleVaulter: SkillActivationTable entry 32 (POLE VAULTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 20h, [si+22h] = 0, [si+2Bh] byte = 0."
+    },
+    {
+     "offset": "0x83F3",
+     "name": "ActivateMortar",
+     "comment": "ActivateMortar: SkillActivationTable entry 33 (MORTAR).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 21h, [si+24h] = 1."
+    },
+    {
+     "offset": "0x8404",
+     "name": "ActivatePlatformer",
+     "comment": "ActivatePlatformer: SkillActivationTable entry 34 (PLATFORMER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 when continuing from state 124 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 22h. From state 7Ch (124, ActivateState124) it continues: own animation (LookupLemmingAnim AL=22h, frame 15h, left-facing frame offset [si+15h] 26h, offset -9/-6 by facing), [si+22h] = 0Ch, category 0; otherwise [si+22h] = 0Bh."
+    },
+    {
+     "offset": "0x845D",
+     "name": "ActivateDiver",
+     "comment": "ActivateDiver: SkillActivationTable entry 35 (DIVER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 23h, [si+2Ch] = 0; x += 3 facing right / -3 facing left (0x847A-0x8485); ApplyChainReleaseImpulse with (+-2,-2), or (+-3,-3) for a RUNNER (flag 1000h)."
+    },
+    {
+     "offset": "0x8492",
+     "name": "ActivateSuperLemming",
+     "comment": "ActivateSuperLemming: SkillActivationTable entry 37 (SUPER LEMMING).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1; CF set if one already flies or no slot is free | Destroys: CX, DX, DI (DI = the claimed slot; TransitionLemmState saves all)\nDetails: IsSuperLemmingActive (0xA5D4) refuses a second one; ClaimObjSlot -> DI, [si+22h] = slot, type 5, slot [1Ah] = 1, [18h] = 0, slot position = lemming position; FXNumber = 29h; state 25h."
+    },
+    {
+     "offset": "0x84D2",
+     "name": "ActivatePlanter",
+     "comment": "ActivatePlanter: SkillActivationTable entry 39 (PLANTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 27h, no gate."
+    },
+    {
+     "offset": "0x84DE",
+     "name": "ActivateParachuter",
+     "comment": "ActivateParachuter: SkillActivationTable entry 40 (PARACHUTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick) | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 100h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): state 28h, flag 100h, [si+22h] = +-7D0h by facing, clears [si+24h]/[si+26h]/[si+2Ah], [si+2Ch] = x-8, [si+2Eh] = y-11h."
+    },
+    {
+     "offset": "0x8536",
+     "name": "ActivateSlider",
+     "comment": "ActivateSlider: SkillActivationTable entry 41 (SLIDER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1, or 0 from states 1/44/134 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 40h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): state 29h. From states 86h (134), 1 or 2Ch (44) it also turns the lemming round (x -= facing, facing negated) and sets its own animation (LookupLemmingAnim AL=29h, frame 9, left-facing frame offset 0Ch), category 0 (0x8570-0x85B0)."
+    },
+    {
+     "offset": "0x85B7",
+     "name": "ActivateRockClimber",
+     "comment": "ActivateRockClimber: SkillActivationTable entry 42 (ROCK CLIMBER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 2 (click) / 1 (tick); CF set when blocked | Destroys: AX, BX, CX, DX, DI, ES (ScanColumnUpForTerrain) (TransitionLemmState saves all)\nDetails: Click path (ProcessBusy [0] != 0FFh, i.e. called from CheckCursor outside ProcessLemmings): if flag 200h is already set in [si+12h] refuse via loc_7E84, else set it and return category 2 (ability only, state unchanged). Tick path (ProcessBusy == 0FFh): probes 7 pixels up from (x-facing, y-1) with ScanColumnUpForTerrain (AX=6, BX=-1); if any is solid the lemming turns round and the transition is refused (0x85E7-0x85F4), else state 2Ah, [si+22h] byte = 0."
+    },
+    {
+     "offset": "0x8606",
+     "name": "ActivateJetPack",
+     "comment": "ActivateJetPack: SkillActivationTable entry 43 (JET PACK).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 2Bh, clears [si+22h]/[si+24h]/[si+26h], [si+28h] = 96h (150, fuel/timer read by the state handler), [si+2Ah] = 0."
+    },
+    {
+     "offset": "0x8627",
+     "name": "ActivateShimmier",
+     "comment": "ActivateShimmier: SkillActivationTable entry 44 (SHIMMIER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 0 from state 132, 1 otherwise; CF set when blocked | Destroys: AX, BX, CX, DX, DI, ES (ScanColumnUpForTerrain) (TransitionLemmState saves all)\nDetails: From state 84h (132, hanging, ActivateState132Hang) it turns round and sets its own animation (frame 0Fh, left-facing frame offset 19h), [si+30h] = x, [si+32h] = y-0Ah, category 0. Otherwise it needs 11 clear pixels above (ScanColumnUpForTerrain AX=0Ah, BX=-1), then like ActivateJumper: [si+2Ch] = -1, y -= 1 (2 from STACKER state 1Fh), ApplyChainReleaseImpulse (+-3,-3) or (+-4,-4) for a RUNNER, state 2Ch (0x867B-0x86C9)."
+    },
+    {
+     "offset": "0x86D0",
+     "name": "ActivateRoper",
+     "comment": "ActivateRoper: SkillActivationTable entry 45 (ROPER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1; CF set while the cooldown byte is 0 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Gated on SkillCooldownFlags byte [1D9h] (cleared on use, 0x86D7): [si+28h] = facing, [si+26h] = 6, state 2Dh, [si+24h] = 0."
+    },
+    {
+     "offset": "0x86FF",
+     "name": "ActivateIcarusWings",
+     "comment": "ActivateIcarusWings: SkillActivationTable entry 49 (ICARUS WINGS).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 31h, clears [si+22h]/[si+24h]/[si+26h], [si+28h] = 8 (rise ticks used by FanDriftIcarusWings 0xA1FB)."
+    },
+    {
+     "offset": "0x871B",
+     "name": "ActivateHangGlider",
+     "comment": "ActivateHangGlider: SkillActivationTable entry 50 (HANG GLIDER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 32h, [si+26h] = 0, [si+24h] = 0FA24h (-1500), [si+22h] = facing << 8."
+    },
+    {
+     "offset": "0x873B",
+     "name": "ActivateTwister",
+     "comment": "ActivateTwister: SkillActivationTable entry 46 (TWISTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 2Eh, clears [si+22h]/[si+24h]/[si+26h]."
+    },
+    {
+     "offset": "0x8752",
+     "name": "ActivateFlameThrower",
+     "comment": "ActivateFlameThrower: SkillActivationTable entry 36 (FLAME THROWER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 24h, [si+22h] = 0."
+    },
+    {
+     "offset": "0x8763",
+     "name": "ActivateLaserBlaster",
+     "comment": "ActivateLaserBlaster: SkillActivationTable entry 23 (LASER BLASTER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1; CF set while the cooldown byte is 0 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Gated on SkillCooldownFlags byte [1DAh] (cleared on use; OnLeaveLemmState sets it again when a lemming leaves state 17h, 0x7E55): state 17h, [si+22h] = 0, [si+24h] = -1."
+    },
+    {
+     "offset": "0x878C",
+     "name": "ActivateState64Fall",
+     "comment": "ActivateState64Fall: SkillActivationTable entry 64 (internal: falling).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 40h, fall distance [si+1Eh] = 0. Evidence for 'fall': the state-64 tick handler (0x7419) increments [si+1Eh] and probes the terrain below each tick, InitALemming spawns new lemmings with BX=40h (0x1F6), and ActivateState125 jumps here when nothing is solid in the 4 rows below (0x8BAA)."
+    },
+    {
+     "offset": "0x879D",
+     "name": "ActivateState65Airborne",
+     "comment": "ActivateState65Airborne: SkillActivationTable entry 65 (internal: ballistic flight).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 41h only. Used after a velocity was set: ChainRelease (0x94ED), ActivateJumper when there is no headroom (0x7EBA); the state-65 handler (0x7488) moves via BallisticStepTrace -> LemmingBallisticStep."
+    },
+    {
+     "offset": "0x87A9",
+     "name": "ActivateDefault66",
+     "comment": "ActivateDefault66: SkillActivationTable default entry: states 52, 55-63, 66, 112-122 and 126-128 all point here.\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Sets state 42h (66, the CurrentStyle=0 member of the per-style family 66-77), [si+22h] byte = 1, FXNumber = 0Eh."
+    },
+    {
+     "offset": "0x87BF",
+     "name": "ActivateState53",
+     "comment": "ActivateState53: SkillActivationTable entry for states 53 and 67-77.\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Sets state 35h (53); LoadLemmStateInit then picks the animation record CurrentStyle+42h (0x7D89-0x7D91), i.e. the per-style variant that the orphan ActivateStyleState42h used to select by setting the state itself."
+    },
+    {
+     "offset": "0x8864",
+     "name": "ActivateState78",
+     "comment": "ActivateState78: SkillActivationTable entry 78 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 4Eh, no gate."
+    },
+    {
+     "offset": "0x8870",
+     "name": "ActivateState79OnChain",
+     "comment": "ActivateState79OnChain: SkillActivationTable entry 79 (internal: hanging on a chain).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 4Fh. Entered from TryAttachLemmingToChain (0x9487) after [si+28h]/[si+2Ah] were pointed at the chain segment/record; ChainRelease looks for state 4Fh (0x94AE); the state-79 tick handler (0x7676) copies the segment position into the lemming."
+    },
+    {
+     "offset": "0x887C",
+     "name": "ActivateState80",
+     "comment": "ActivateState80: SkillActivationTable entry for states 80-91 (internal, per style).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 50h, FXNumber = 0Ah; LoadLemmStateInit maps state 80 to the animation record CurrentStyle+50h (0x7DA1-0x7DA9)."
+    },
+    {
+     "offset": "0x888E",
+     "name": "ActivateState92",
+     "comment": "ActivateState92: SkillActivationTable entry 92 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 5Ch, facing = +1, [si+2Ch] = DI (caller-supplied pointer). Mirror of ActivateState110."
+    },
+    {
+     "offset": "0x88A2",
+     "name": "ActivateState93",
+     "comment": "ActivateState93: SkillActivationTable entry 93 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: y &= ~7, state 5Dh, FXNumber = 11h."
+    },
+    {
+     "offset": "0x88B8",
+     "name": "ActivateState94",
+     "comment": "ActivateState94: SkillActivationTable entry 94 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 5Eh, FXNumber = 0Fh."
+    },
+    {
+     "offset": "0x88CA",
+     "name": "ActivateState95",
+     "comment": "ActivateState95: SkillActivationTable entry 95 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 5Fh, FXNumber = 33h."
+    },
+    {
+     "offset": "0x88DC",
+     "name": "ActivateState107",
+     "comment": "ActivateState107: SkillActivationTable entry 107 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 6Bh, no gate."
+    },
+    {
+     "offset": "0x88E8",
+     "name": "ActivateState108",
+     "comment": "ActivateState108: SkillActivationTable entry 108 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 6Ch, ApplyChainReleaseImpulse (+-2,-4) by facing (a small hop)."
+    },
+    {
+     "offset": "0x8906",
+     "name": "ActivateState111",
+     "comment": "ActivateState111: SkillActivationTable entry 111 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: y &= ~7; unless the old state was 6Dh (109) saves the facing in [si+24h]; state 6Fh, [si+22h] = 2."
+    },
+    {
+     "offset": "0x8927",
+     "name": "ActivateState110",
+     "comment": "ActivateState110: SkillActivationTable entry 110 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 6Eh, facing = -1, [si+2Ch] = DI (caller-supplied pointer). Mirror of ActivateState92."
+    },
+    {
+     "offset": "0x893B",
+     "name": "ActivateState109",
+     "comment": "ActivateState109: SkillActivationTable entry 109 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: y &= ~7, state 6Dh, [si+22h] = 6."
+    },
+    {
+     "offset": "0x8950",
+     "name": "ActivateState54",
+     "comment": "ActivateState54: SkillActivationTable entry 54 (internal, per style).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Sets state 36h (54); LoadLemmStateInit then picks the animation record CurrentStyle+6Fh (0x7D95-0x7D9D), the per-style variant the orphan ActivateStyleState6Fh used to select directly."
+    },
+    {
+     "offset": "0x89F5",
+     "name": "ActivateState137",
+     "comment": "ActivateState137: SkillActivationTable entry 137 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 0 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 89h, [si+22h] = DI (caller-supplied object), then far-calls L2.RKO's AnimateObject (relocated CALLF at 0x89FD)."
+    },
+    {
+     "offset": "0x8A09",
+     "name": "ActivateState138",
+     "comment": "ActivateState138: SkillActivationTable entry 138 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), CL = animation id, DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 0 | Destroys: AX, CX, DX, DI, ES (les di,[si+16h] at 0x8A28) (TransitionLemmState saves all)\nDetails: State 8Ah, [si+22h] = DI; animation from LookupLemmingAnim with AL = CL (caller-supplied id), frame 0; hit-box height [si+8] = sum of the first two frames' heights read through the far frame pointer [si+16h] (0x8A28-0x8A3A), [si+1Ch] = -height."
+    },
+    {
+     "offset": "0x8A4F",
+     "name": "ActivateState129",
+     "comment": "ActivateState129: SkillActivationTable entry 129 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: Saves the old state in [si+26h], state 81h, [si+22h] = DI (caller-supplied), [si+24h] = 1."
+    },
+    {
+     "offset": "0x8A69",
+     "name": "ActivateState130",
+     "comment": "ActivateState130: SkillActivationTable entry 130 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5), DI = caller object | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 82h, [si+22h] = DI (caller-supplied)."
+    },
+    {
+     "offset": "0x8A78",
+     "name": "ActivateState123",
+     "comment": "ActivateState123: SkillActivationTable entry 123 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 7Bh; facing left it nudges x by +1."
+    },
+    {
+     "offset": "0x8A8D",
+     "name": "ActivateState124",
+     "comment": "ActivateState124: SkillActivationTable entry 124 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 7Ch. ActivatePlatformer treats 124 as 'continue platforming' (0x840C)."
+    },
+    {
+     "offset": "0x8A99",
+     "name": "ActivateState131",
+     "comment": "ActivateState131: SkillActivationTable entry 131 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or 0 when [si+22h] = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 83h. If [si+22h] = 1 sets its own animation (LookupLemmingAnim AL=83h, left-facing frame offset 0Dh, hit box 10h x 0Bh, offset (-8 or -7,-0Bh)), category 0."
+    },
+    {
+     "offset": "0x8AE4",
+     "name": "ActivateState132Hang",
+     "comment": "ActivateState132Hang: SkillActivationTable entry 132 (internal: hanging).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1, or via ActivateWalker | Destroys: AX, BX, CX, DX, DI, ES (TestTerrainBit) (TransitionLemmState saves all)\nDetails: If (x,y) and (x,y+1) are both free of PMASK terrain: state 84h, [si+22h] = 2. Otherwise turns round (facing negated, y-1 if (x,y) itself was solid) and tail-jumps to ActivateWalker (0x7E8B). ActivateShimmier requires state 84h (0x862A)."
+    },
+    {
+     "offset": "0x8B19",
+     "name": "ActivateState133",
+     "comment": "ActivateState133: SkillActivationTable entry 133 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX, DI, ES (TestTerrainBit) (TransitionLemmState saves all)\nDetails: Scans 5 columns at y-9, stepping by the facing, for a free PMASK pixel: found -> state 85h, x = that column - facing, y unchanged (y-9+9). All solid -> y-1 and falls into ActivateState132Hang (0x8B33-0x8B36)."
+    },
+    {
+     "offset": "0x8B4F",
+     "name": "ActivateState134",
+     "comment": "ActivateState134: SkillActivationTable entry 134 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX, DI, ES (TestTerrainBit) (TransitionLemmState saves all)\nDetails: State 86h, [si+2Eh] = -1; if the pixel ahead (x+facing at y, or at y-1 inside the tick) is solid, x -= facing; then StartHopImpulse (ApplyChainReleaseImpulse (+-2,-3), 0x53FD-0x5411). Target of ActivateHopper's fallback (0x801D)."
+    },
+    {
+     "offset": "0x8B95",
+     "name": "ActivateState125",
+     "comment": "ActivateState125: SkillActivationTable entry 125 (internal).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX, DI, ES (TestTerrainBit) (TransitionLemmState saves all)\nDetails: Probes (x,y..y+3): any solid -> state 7Dh; all free -> tail-jump to ActivateState64Fall (0x8BAA)."
+    },
+    {
+     "offset": "0x8BB9",
+     "name": "ActivateSurfer",
+     "comment": "ActivateSurfer: SkillActivationTable entry 38 (SURFER).\nIn: SI -> lemming record, DX = old state (TransitionLemmState, 0x7BE5) | Out: CF clear = accepted, CF set = refused; [1E1h] TransitionCategory = 1 | Destroys: AX, BX, CX, DX (TransitionLemmState saves all)\nDetails: State 26h, clears [si+22h]/[si+24h], [si+28h] byte = 2Dh, FXNumber = 32h."
+    },
+    {
+     "offset": "0x83D7",
+     "name": "DeadActivationTail_83D7",
+     "comment": "DeadActivationTail_83D7: unreferenced copy of the SkillActivationTable refusal tail.\nIn: - | Out: CF set, [1E1h] = 0 | Destroys: -\nDetails: No caller and no table entry points here (it follows the ret at 0x83D6). Code by relocation: simple fixup at 0x83D9 on `mov byte ptr [1E1h],0`; identical to loc_7E84."
+    },
+    {
+     "offset": "0x87CB",
+     "name": "ActivateStyleState42h",
+     "comment": "ActivateStyleState42h: orphan per-style activation; sets state 42h + CurrentStyle with its own animation.\nIn: SI -> lemming | Out: CF clear, [1E1h] = 0 | Destroys: AX, BX, CX, DX (CX by LookupLemmingAnim)\nDetails: No caller found and not in SkillActivationTable. Code by relocation (CurrentStyle at 0x87CC/0x87D6/0x8804, DRAW at 0x880C). Reads StyleState42hInitTable[CurrentStyle] (3 words: [si+8], [si+1Ah], [si+1Ch]) and LookupLemmingAnim(AL = 42h+style). Superseded by ActivateState53 + LoadLemmStateInit's CurrentStyle+42h remap (0x7D89)."
+    },
+    {
+     "offset": "0x895C",
+     "name": "ActivateStyleState6Fh",
+     "comment": "ActivateStyleState6Fh: orphan per-style activation; sets state 6Fh + CurrentStyle with its own animation.\nIn: SI -> lemming | Out: CF clear, [1E1h] = 0 | Destroys: AX, BX, CX (CX by LookupLemmingAnim)\nDetails: No caller found and not in SkillActivationTable. Code by relocation (CurrentStyle at 0x895D/0x8967/0x8995, DRAW at 0x899D). Same shape as ActivateStyleState42h with StyleState6FhInitTable. Superseded by ActivateState54 + LoadLemmStateInit's CurrentStyle+6Fh remap (0x7D95)."
+    },
+    {
+     "offset": "0x90F6",
+     "comment": "ResetChains: export; clear all chain records or reset their swing parameters.\nIn: AX = 0 full clear, else soft reset | Out: - | Destroys: - (AX, BX, CX, SI, DI, BP and ES are pushed and restored on both paths)\nDetails: AX = 0: ChainCount [1E2h] = 0 and zeroes 65Eh bytes (5 x 146h) from ChainBase (rcr/rep stosw/stosb, 0x9108-0x9114). AX != 0: for each of the 5 records [14h] = 4, [16h] = 8, [0Eh] = 140h, [10h] = ChainTypeSpeedTable[[12h]] (0x9123-0x913B). Ends in retf. Chain record (0x146 bytes, 5 at the imported ChainBase, ChainBaseOffsets): +0/+2 anchor x,y; +4/+6 bbox right/bottom, +8/+0Ah bbox left/top; +0Eh swing phase; +10h per-type speed; +12h type = segment count (4..9); +14h target amplitude; +16h 8-tick timer; +18h owner object pointer (8-byte entries x,y,?,frame); +1Ah..+37h anchor pseudo-segment (running x/y accumulators, [+32h] amplitude>>5, [+34h] current amplitude); +38h segments, 1Eh bytes each (+0/+2 pixel x,y, +4..+0Ch angle history, +0Eh/+10h fixed-point x/y (1/128 px), +12h angle index, +14h/+16h per-tick dx/dy, +1Ch attached lemming)."
+    },
+    {
+     "offset": "0x914D",
+     "comment": "ChainInit: export; create one chain (swinging rope/vine) record.\nIn: AX = type (segment count; <0 -> 4, >=10 -> 9), BX = slot 0..4, DI = chain array base, CX,DX = anchor x,y, SI -> owner object (0 = fail) | Out: CF set on failure | Destroys: AX, BX, CX, DX, DI\nDetails: Refuses when ChainCount [1E2h] >= 5; note ChainCount is incremented before the SI=0 check (0x9154 vs 0x9158), so a call with SI=0 still uses up a count. di += ChainBaseOffsets[bx]; [12h] = type, [18h] = owner, [10h] = ChainTypeSpeedTable[type], len = ChainTypeLengthTable[type] (0x918D): bbox x-len..x+len, y+0Ch..y+0Ch+len; [16h] = 8, [0Eh] = 140h, [34h] = 4; clears [28h]/[2Ah]/[2Ch]/[32h]. Ends in retf."
+    },
+    {
+     "offset": "0x91CB",
+     "name": "ChainSetAmplitude_91CB",
+     "comment": "ChainSetAmplitude_91CB: set a chain's target swing amplitude (orphan).\nIn: BX = slot 0..4, DI = chain array base, AX = amplitude | Out: - | Destroys: AX, BX, DI\nDetails: No caller found; ends in retf like the Chain* exports (possibly a dropped export). [14h] = min(AX,43h)+4 (same clamp as ApplyFanToChains 0x9375); owner[-18h+6] = [34h]>>2. Was ChainSetLength_91CB: [14h] is the amplitude target ProcessChains steps [34h] towards (0x9214), not a length."
+    },
+    {
+     "offset": "0x91F1",
+     "comment": "ProcessChains: export; per-tick swing simulation of all chains.\nIn: - | Out: owner object entries updated | Destroys: AX, BX, CX, DX, DI, BP\nDetails: Returns at once when ChainCount is 0. Calls ApplyFanToChains, then for each record with an owner ([18h] != 0): steps the current amplitude [34h] towards the target [14h] every 8 ticks ([16h]; +8 up to 43h, or -2; min 4) and [32h] = (amp-4)>>5 (0x9211-0x9251); phase [0Eh] -= 2*[32h] + [10h]. For segment i < [12h]: angle delta = ChainSineTable[(i*8 + phase/2) & 0FFh] (0x927B); deltas within +-15 copy the previous segment's history (0x928B); adds ChainAngleVectors[previous segment angle] and ChainAngleVectors[(delta * ((i << seg[18h]) + seg[1Ah]) >> 6) + 4 & 1FCh] to the running fixed-point position, shifts a 5-entry angle history, stores dx/dy and pixel x,y = accum>>7 + anchor (0x9297-0x931F). Finally copies each segment's (x, y, angle>>3) into the owner's 8-byte entries (+0, +2, +6; 0x932B-0x9347). Ends in retf. Chain record (0x146 bytes, 5 at the imported ChainBase, ChainBaseOffsets): +0/+2 anchor x,y; +4/+6 bbox right/bottom, +8/+0Ah bbox left/top; +0Eh swing phase; +10h per-type speed; +12h type = segment count (4..9); +14h target amplitude; +16h 8-tick timer; +18h owner object pointer (8-byte entries x,y,?,frame); +1Ah..+37h anchor pseudo-segment (running x/y accumulators, [+32h] amplitude>>5, [+34h] current amplitude); +38h segments, 1Eh bytes each (+0/+2 pixel x,y, +4..+0Ch angle history, +0Eh/+10h fixed-point x/y (1/128 px), +12h angle index, +14h/+16h per-tick dx/dy, +1Ch attached lemming)."
+    },
+    {
+     "offset": "0x9356",
+     "name": "ApplyFanToChains",
+     "comment": "ApplyFanToChains: set every chain's target amplitude from the fan force at its anchor.\nIn: - | Out: - | Destroys: AX, BX, DX, DI (CX and BP saved)\nDetails: Was UpdateChainTension. For each of ChainCount records: AX,BX = anchor x, y-26h, far call FanForceAtPoint (CALLF 9B81h with a mode-2 relocation, 0x936B); [14h] = min(AX>>3, 43h) + 4; owner[-18h+6] = [34h]>>3 and owner[-18h+4] |= 400h (0x9383-0x9395). Called only by ProcessChains (0x91FD)."
+    },
+    {
+     "offset": "0x93A4",
+     "name": "ChainAttachLemmings_93A4",
+     "comment": "ChainAttachLemmings_93A4: attach the first lemming found on a chain segment (orphan).\nIn: - | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: No caller found; ends in retf (possibly a dropped export). Code by relocation (ChainCount 0x93A5, TotalReleased 0x93B0, Lemmings 0x93AC). For each released lemming calls FindChainSegmentAtLemming; on the first hit does what TryAttachLemmingToChain does (segment [1Ch] = lemming, [si+28h]/[si+2Ah], PlaceLemmingOnChainSegment, TransitionLemmState 4Fh) and returns."
+    },
+    {
+     "offset": "0x93D5",
+     "name": "FindChainSegmentAtLemming",
+     "comment": "FindChainSegmentAtLemming: find a chain segment the lemming's position touches.\nIn: SI -> lemming | Out: CF set and DI -> chain record, BX -> segment if found; CF clear otherwise | Destroys: AX, CX, DX, and BX/DI on a miss\nDetails: Returns CF clear at once when ChainCount is 0. For each chain whose bbox ([8]..[4], [0Ah]..[6]) contains (x,y), tests each segment's box x in [seg.x+5-a, seg.x+0Bh+a], y in [seg.y+0Ah, seg.y+16h] with a = [di+14h]>>4 (0x940F-0x9447). Callers: TryAttachLemmingToChain, ChainAttachLemmings_93A4."
+    },
+    {
+     "offset": "0x9473",
+     "name": "TryAttachLemmingToChain",
+     "comment": "TryAttachLemmingToChain: hang the lemming on a chain segment it touches.\nIn: SI -> lemming | Out: - (state 79 on success) | Destroys: AX, BX, CX, DX, DI\nDetails: FindChainSegmentAtLemming; on CF: segment [1Ch] = SI, [si+28h] = segment, [si+2Ah] = chain record, PlaceLemmingOnChainSegment (positions the lemming on the segment), TransitionLemmState(4Fh = ActivateState79OnChain). Callers: the state-1 JUMPER handler (0x4F7F) and 0x747E."
+    },
+    {
+     "offset": "0x948B",
+     "comment": "ChainRelease: export; drop the lemmings hanging on one chain.\nIn: BX = slot 0..4 | Out: - | Destroys: AX, BX, CX, DX, DI, SI\nDetails: Returns at once when TotalReleased is 0. FXNumber = 2Fh (0x9494); AX = chain record (ChainBase + ChainBaseOffsets[bx]; the `lea ax,[di+ChainBase]` at 0x94A0); ChainReleaseList [1E4h] = -1. For each lemming in state 4Fh (79) with [si+2Ah] = this chain: skips it if its segment ([si+28h]) is already in ChainReleaseList (so only one lemming per segment is released per call), else appends the segment, ApplyChainReleaseImpulse(segment [14h]>>7, [16h]>>7), FXNumber = 1Ch and TransitionLemmState(41h = ActivateState65Airborne) (0x94CF-0x94F0). This settles the earlier open question: the post-release state is 65, not 28. Ends in retf."
+    },
+    {
+     "offset": "0x9B81",
+     "name": "FanForceAtPoint",
+     "comment": "FanForceAtPoint: fan force vector at a world point, from the cursor position and FanPower.\nIn: AX,BX = point x,y | Out: AX = horizontal and CX = vertical force magnitude (both 0 when out of range or no power) | Destroys: BX, DX, DI, BP\nDetails: Was ComputeChainTension. d = (point - (CURSOR+4, CURSOR+6)), the world cursor that FindLemmingsUnderCursor stores (0xBADF); VectorLength32 gives |d| in CX and |d|^2 in DX:AX (0x9B8E); angle = AsinOfRatio16(|dy|, |d|+1) (0x9B9F); force = dword [1DBh] (FanPower low, [1DDh] high) / low word of (|d|^2+1) (DX of the sum is dropped at 0x9B96; div at 0x9BBE; the overflow guard di > FanPower high runs only when the low word of FanPower is 0, 0x9BAD-0x9BB7, so a large FanPower with a small divisor can still overflow); ScaleBySinCos(angle, force). An inverse-square field centred on the cursor. Far-called (retf) from ApplyFanToChains."
+    },
+    {
+     "offset": "0x9BC8",
+     "name": "ScaleBySinCos",
+     "comment": "ScaleBySinCos: split a magnitude into components by an angle in degrees.\nIn: AX = angle (degrees, 0..359), BP = magnitude | Out: CX = (SineTable256[angle]*BP) >> 6 = 4*sin*BP, AX = the same with cos (entry +90) | Destroys: BX, DX\nDetails: Was ChainTensionScale. `mov ax,cs:[bx+94FCh]` (sin) and `cs:[bx+95B0h]` (= entry +90, cos) with bx = 2*angle, each `mul bp` then six shr/rcr pairs (0x9BCE-0x9C0F). Used by FanForceAtPoint and the eight FanDrift* routines."
+    },
+    {
+     "offset": "0x9C12",
+     "name": "VectorLength32",
+     "comment": "VectorLength32: length of a 16-bit vector.\nIn: AX = dx, BX = dy | Out: DX:AX = dx^2+dy^2, CX = floor(sqrt) | Destroys: BX, BP, DI\nDetails: Was ChainSegmentDistanceSquared. |AX|^2 + |BX|^2 as 32 bits, then ISqrt32 on a copy (0x9C2E-0x9C34 restore DX:AX afterwards), so it also returns the root in CX."
+    },
+    {
+     "offset": "0x9C36",
+     "name": "ISqrt32",
+     "comment": "ISqrt32: 32-bit integer square root (fully unrolled).\nIn: DX:AX = value | Out: CX = floor(sqrt(value)) (BX = 0), DX:AX = remainder | Destroys: BP, DI\nDetails: Was ChainTension_NoOpStub - it is not a no-op. Classic bit-by-bit root: 16 steps with trial bits 4000_0000h, 1000_0000h, ... 1 (0x9C3E-0x9E64): if root+bit <= value then value -= root+bit and root = root/2 + bit, else root /= 2. Callers: VectorLength32, WordVectorLength."
+    },
+    {
+     "offset": "0x9E6B",
+     "name": "AsinOfRatio16",
+     "comment": "AsinOfRatio16: arcsine of a ratio via AtanTable (which is really an arcsine table).\nIn: AX = numerator (|dy|), CX = denominator (|d|+1) | Out: CF clear and AX = asin(AX/CX) in degrees 0..90; CF set if CX = 0 or the quotient would overflow | Destroys: BX, DX\nDetails: Was ChainTensionMagnitudeLookup. DX:AX = AX<<8, div cx, AX = AtanTable[quotient] (0x9E7B-0x9E84). The table at 0x9880 holds asin(i/256): entry 64 = 14, 128 = 30, 256 = 90 (checked against the bytes), so it is an arcsine table, not arctangent."
+    },
+    {
+     "offset": "0x9E89",
+     "name": "AsinOfByteRatio",
+     "comment": "AsinOfByteRatio: arcsine of a byte ratio.\nIn: AL = numerator, CL = denominator | Out: CF clear and AX = asin(AL/CL) degrees; CF set if CL = 0 | Destroys: BX, CH, DX\nDetails: AX = AL<<8 divided by CX with CH forced to 0 (0x9E8F), lookup in AtanTable (arcsine, 0x9E99). Used by all eight FanDrift* routines."
+    },
+    {
+     "offset": "0x9EA3",
+     "name": "ByteVectorLength",
+     "comment": "ByteVectorLength: length of a vector of two signed bytes.\nIn: AL = dx, AH = dy (signed) | Out: AX = dx^2+dy^2, CX = floor(sqrt) | Destroys: BX, DX, BP\nDetails: Squares via SquareTable (0x9EB5/0x9EC0), then an unrolled 8-step 16-bit integer square root (trial bits 4000h..1, 0x9EC9-0x9F5C). Used by all eight FanDrift* routines."
+    },
+    {
+     "offset": "0x9F5F",
+     "name": "AsinLookup",
+     "comment": "AsinLookup: AX = AtanTable[AX] (arcsine of AX/256 in degrees).\nIn: AX = index 0..256 | Out: AX = degrees | Destroys: BX\nDetails: Only caller AimLineProjectile (0xA7D9)."
+    },
+    {
+     "offset": "0x9F68",
+     "name": "WordVectorLength",
+     "comment": "WordVectorLength: length of a signed 16-bit vector.\nIn: AX = dx, BX = dy | Out: CF set if both are 0; else CF clear, CX = length | Destroys: AX, BX, DX, BP\nDetails: Shortcuts: one component 0 -> CX = |other| (0x9F72-0x9F82). Otherwise imul squares summed in DX:AX and ISqrt32 (0x9F84-0x9F98). Only caller AimLineProjectile (0xA7CA)."
+    },
+    {
+     "offset": "0x9FA1",
+     "name": "FanDriftBallooner",
+     "comment": "FanDriftBallooner: BALLOONER movement under the fan (rises 1 px per tick).\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-14h) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: full force (no extra shift), result y-1; out of range: x unchanged, y-1 (0x9FC8). Callers: state 4 BALLOONER (0x51EB), StyleTimedExit_36E4 (0x36F3)."
+    },
+    {
+     "offset": "0xA057",
+     "name": "FanDriftMagicCarpet",
+     "comment": "FanDriftMagicCarpet: MAGIC CARPET movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = x unchanged, DX = new y, AX = vx>>8 (the caller moves x); [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-2) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force (here the +80h bias for negative values is added before damping, 0xA0DD/0xA0E9), then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>1, vertical velocity also minus [1DFh] (FanVector+2, set to 0FF6Ah by state 14, i.e. lift); out of range the force is 0 but damping still applies; returns BX = x unchanged, DX = y + vy>>8 and AX = vx>>8 for the caller. Caller: state 14 MAGIC CARPET (0x595A)."
+    },
+    {
+     "offset": "0xA110",
+     "name": "FanDriftJetPack",
+     "comment": "FanDriftJetPack: JET PACK movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-5) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>2, vy minus [1DFh]; out of range force 0, damping still applies; but the overflow-guard exit (FanPower high word >= |d|^2+1, 0xA165 -> 0xA169) jumps past `add ax,[si+22h]` to 0xA19D, so the horizontal velocity is replaced by 0 instead of kept. Caller: state 43 JET PACK (0x6F08)."
+    },
+    {
+     "offset": "0xA1CF",
+     "name": "FanDriftIcarusWings",
+     "comment": "FanDriftIcarusWings: ICARUS WINGS movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-6) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>1 and only when FanPower or [1DDh] is nonzero (0xA22A); the fan only steers: facing = sign of the x shift, x += facing; y += vy>>8, and y-1 while the [si+28h] rise counter (8 from ActivateIcarusWings) stays >= 0. Out of range: x += facing, same rise rule (0xA1F6). Caller: state 49 (0x6FE3)."
+    },
+    {
+     "offset": "0xA2AF",
+     "name": "FanDriftHangGlider",
+     "comment": "FanDriftHangGlider: HANG GLIDER movement under the fan (sinks 1 px per tick).\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-2) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>3; x += 2*facing, y += vy>>8 + 1. Out of range: x += 2*facing, y+1 (0xA2D6). Caller: state 50 (0x701B)."
+    },
+    {
+     "offset": "0xA37D",
+     "name": "FanDriftTwister",
+     "comment": "FanDriftTwister: TWISTER movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-5) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>4; out of range position unchanged. Caller: state 46 (0x6F7B)."
+    },
+    {
+     "offset": "0xA441",
+     "name": "FanDriftParachuter",
+     "comment": "FanDriftParachuter: PARACHUTER movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-10h) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>1; out of range force 0 but the velocity still applies with damping. Contains two unreferenced fragments (0xA46E, 0xA4A4). Caller: state 40 (0x6E69)."
+    },
+    {
+     "offset": "0xA505",
+     "name": "FanDriftSurfer",
+     "comment": "FanDriftSurfer: SURFER movement under the fan.\nIn: SI -> lemming, AX = x, BX = y | Out: BX = new x, DX = new y; [si+22h]/[si+24h] = 8.8 fixed velocity, [si+26h] = fan angle | Destroys: AX, CX, BP, DI\nDetails: Common shape of the FanDrift* family: offset = (x, y-8) - world cursor (CURSOR+4/+6); only when both |dx| and |dy| < 7Fh: |d| = ByteVectorLength, angle = AsinOfByteRatio(|dy|, |d|+1) -> [si+26h], force = dword FanPower [1DBh]/[1DDh] / (|d|^2+1), ScaleBySinCos, components signed away from the cursor; velocity += force, then velocity -= velocity/4 (damping), position += velocity>>8 (negative values biased by +80h). Variant: force >>3; a nonzero x shift also sets the facing (0xA5BE-0xA5C9); out of range position unchanged. Caller: state 38 SURFER (0x6E08)."
+    },
+    {
+     "offset": "0xA46E",
+     "name": "DeadEpilogue_A46E",
+     "comment": "Unreferenced `pop dx; pop bx; ret` epilogue inside FanDriftParachuter (no jump or call reaches 0xA46E; it sits after the `jmp short` at 0xA46C).\nIn: - | Out: - | Destroys: -\nDetails: Dead code, probably left from an earlier out-of-range exit like FanDriftTwister's (0xA3A4)."
+    },
+    {
+     "offset": "0xA4A4",
+     "name": "DeadZeroForceExit_A4A4",
+     "comment": "Unreferenced `xor bp,bp; xor ax,ax; jmp short loc_A4FE` inside FanDriftParachuter.\nIn: - | Out: - | Destroys: -\nDetails: Dead code after the `jmp short` at 0xA4A2; the zero-force exit shape of the other FanDrift routines (e.g. 0xA55C)."
+    },
+    {
+     "offset": "0xA5D4",
+     "name": "IsSuperLemmingActive",
+     "comment": "IsSuperLemmingActive: is a SUPER LEMMING object slot in use.\nIn: - | Out: CF set if an active slot has type 5 | Destroys: -\nDetails: Scans the 10 ObjSlots ([1Ah] != 0 and [1Eh] = 5). Only caller ActivateSuperLemming (0x8492)."
+    },
+    {
+     "offset": "0xA5F5",
+     "name": "ClaimObjSlot",
+     "comment": "ClaimObjSlot: allocate a free projectile/object slot.\nIn: - | Out: CF clear and DI -> slot with [1Ah] = 1; CF set if all 10 are in use | Destroys: -\nDetails: First slot with [1Ah] = 0 (0xA5FC). Callers: ActivateThrower, ActivateSpearer, ActivateSuperLemming, LaunchArrow, LaunchShell, LaunchRope. Object slot record (20h bytes, 10 at shared 74h): +0/+2 x,y; +4/+6 x,y in 1/8 px (ballistic); +8/+0Ah velocity (1/8 px) or line |dx|,|dy|; +0Ch drag countdown or line x step sign; +0Eh gravity countdown or line y step sign; +10h/+12h tip point; +14h line error term; +16h steps per tick / frame step; +18h direction 0..31 (or frame); +1Ah state (0 free, 1 claimed not launched, 2/3 line flight x-/y-major, 4 ballistic); +1Ch previous state, 5 = above the map top; +1Eh type (1 arrow, 2 thrown object, 3 spear, 4 mortar/bazooka shell, 5 super lemming, 6 rope head)."
+    },
+    {
+     "offset": "0xA612",
+     "name": "ClaimRopeSlot",
+     "comment": "ClaimRopeSlot: allocate one of the 2 rope records.\nIn: - | Out: CF clear and SI -> record with [si] = 1; CF set if both are in use | Destroys: -\nDetails: BigObjSlots at shared 2B2h, 2 x 10Eh (0xA613-0xA61E). Rope record: +0 active, +2/+4 last head position, +6 point count, +8 max points, +0Ah write pointer, +0Ch -> head object slot, +0Eh up to 64 (x,y) points. Only caller LaunchRope."
+    },
+    {
+     "offset": "0xA62E",
+     "name": "LaunchArrow",
+     "comment": "LaunchArrow: claim an object slot and aim an arrow (type 1) at a target point.\nIn: CX,DX = start, AX,BX = target | Out: CF clear and DI -> slot; CF set if no slot or AimLineProjectile refused (slot freed again) | Destroys: AX, BX, CX, DX, BP, ES (TestTerrainBit via AimLineProjectile)\nDetails: [2ACh] = 40h (max range), [2AEh] = 6 (shift), AimLineProjectile (0xA645). Caller: state 5 ARCHER (0x4DA7)."
+    },
+    {
+     "offset": "0xA65A",
+     "name": "LaunchThrownObject",
+     "comment": "LaunchThrownObject: start the THROWER's object (slot already claimed) on a ballistic path.\nIn: DI -> slot, AX,BX = start, CX,DX = velocity (px/tick) | Out: CF clear with slot state 4; CF set and slot freed if blocked | Destroys: AX, BX, CX, DX, ES (TraceThickLineToPMaskHit)\nDetails: [2ACh] = 9 (drag period), InitBallistic, then TraceThickLineToPMaskHit from the slot position to (AX,BX) with radius 2 (0xA670) - start and end are the same point here, so the check never fails in practice. Caller: state 16 THROWER (0x430B)."
+    },
+    {
+     "offset": "0xA685",
+     "name": "LaunchSpear",
+     "comment": "LaunchSpear: start the SPEARER's spear (slot already claimed) on a ballistic path.\nIn: DI -> slot, AX,BX = start, CX,DX = velocity | Out: CF clear with state 4 and tip [10h]/[12h]; CF set and slot freed if the tip starts inside terrain | Destroys: AX, BX, CX, DX, BP, ES (TestTerrainBit)\nDetails: [2ACh] = 9, InitBallistic, direction = VectorToDirection32(velocity, DirGrid9x9) -> [18h], tip = DirectionOffset(DirVectorsB) tested with TestTerrainBit (0xA6B0). Caller: state 27 SPEARER (0x4133)."
+    },
+    {
+     "offset": "0xA6CE",
+     "name": "LaunchShell",
+     "comment": "LaunchShell: claim a slot and fire a MORTAR/BAZOOKA shell (type 4).\nIn: AX,BX = start, CX,DX = velocity | Out: CF clear and DI -> slot (state 4); CF set if no slot | Destroys: AX, BX, CX, DX, BP\nDetails: ClaimObjSlot, type 4, [2ACh] = 9, InitBallistic, direction -> [18h], tip = DirectionOffset(DirVectorsD) -> [10h]/[12h]; no terrain check. Callers: state 33 MORTAR (0x4247) and state 26 BAZOOKA (0x428E)."
+    },
+    {
+     "offset": "0xA712",
+     "name": "LaunchRope",
+     "comment": "LaunchRope: fire a ROPER rope head (type 6) with its rope record.\nIn: SI -> lemming, CX,DX = start, AX,BX = target | Out: CF clear on success; CF set if no slot/rope record or the aim failed | Destroys: AX, BX, CX, DX, BP, DI, ES\nDetails: ClaimObjSlot -> [si+22h]; ClaimRopeSlot (overwrites SI with the rope record); type 6; [2ACh] = 40h, [2AEh] = 6; ExtendRopeTarget, AimLineProjectile; [2B0h] = 1 when the target is left of the start (0xA741); InitRopeSlot. On aim failure frees slot and rope record (0xA751). Caller: state 45 ROPER (0x47D8)."
+    },
+    {
+     "offset": "0xA762",
+     "name": "ExtendRopeTarget",
+     "comment": "ExtendRopeTarget: push a short target point out so the launch vector is at least 40h long.\nIn: AX,BX = target, CX,DX = start | Out: AX,BX = extended target | Destroys: -\nDetails: m = max(|AX-CX|, |BX-CX|); if 10h <= m < 40h, doubles until >= 40h (n times) and scales (target-start) by 2^n (0xA785-0xA79B). Probable original bug: the y extent is measured as |BX-CX| (start x) instead of |BX-DX| (0xA76D-0xA76F). Only caller LaunchRope."
+    },
+    {
+     "offset": "0xA7A1",
+     "name": "DirectionBetweenPoints",
+     "comment": "DirectionBetweenPoints: 32-step compass direction from (CX,DX) to (AX,BX).\nIn: AX,BX = to, CX,DX = from | Out: AX = direction 0..31 | Destroys: BX, CX, DX\nDetails: VectorToDirection32 with DirGrid9x9 (0xA7A6). Callers: RoperAimFrame (0x4874), ArcherAimFrame (0x4D7E)."
+    },
+    {
+     "offset": "0xA7AE",
+     "name": "AimLineProjectile",
+     "comment": "AimLineProjectile: set up a straight-line flight from a start point towards a target.\nIn: DI -> slot, CX,DX = start, AX,BX = target, [2ACh] = max length, [2AEh] = scale shift | Out: CF clear with slot state 2/3 and tip set; CF set when the target is closer than 16 px on both axes or the first tip point is solid (slot state 0) | Destroys: AX, BX, CX, DX, SI, BP, ES (TestTerrainBit; DI saved around it)\nDetails: [0]/[2] = start; len = WordVectorLength; elevation = AsinLookup(|dy|*256/len) >> 2 indexes AngleToDirTable (a per-elevation range factor) (0xA7D9-0xA7E8); vectors longer than [2ACh] are rescaled to length 2^[2AEh] (0xA7ED-0xA80F), [2ACh] = resulting length, [16h] = len>>3 (steps per tick); vector *= factor >> [2AEh]; [4]/[6] = end point, [8]/[0Ah] = vector, [0Ch]/[0Eh] = signs (SplitSignAbs), [1Ah] = 2 (x-major) or 3 (y-major) with error [14h] = major/2; [18h] = VectorToDirection32; tip = DirectionOffset(DirVectorsA) tested with TestTerrainBit (0xA889). Callers: LaunchArrow, LaunchRope."
+    },
+    {
+     "offset": "0xA8A2",
+     "name": "InitRopeSlot",
+     "comment": "InitRopeSlot: initialise a rope record for a just-aimed rope head.\nIn: SI -> rope record, DI -> head object slot | Out: - | Destroys: AX, CX, DX\nDetails: [0Ah] = SI+0Eh (point write pointer), [0Ch] = DI, [2]/[4] = head position, [si] = 2, [8] = [2ACh] (max points = the clamped launch length), [6] = 0. Then it zeroes 40h dwords starting at DS:[2ACh] - the AX that held SI+0Eh was overwritten by `mov ax,[2ACh]` at 0xA8BB, so this clears 256 bytes at a small absolute DS offset (10h..40h) instead of the record's point buffer (which is exactly 100h bytes at +0Eh). Probable original bug."
+    },
+    {
+     "offset": "0xA8DB",
+     "name": "ProcessObjSlots",
+     "comment": "ProcessObjSlots: per-tick update of the 10 projectile/object slots, then the ropes.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: Called from ProcessLemmings (0x28B). For each slot with [1Ah] != 0: [1Ch] = [1Ah] unless it is 5; state 1 (claimed, not launched) is skipped; else ObjSlotTypeCallTable_A91A[type]. Handlers abort by discarding their return address and jumping to loc_A905, which frees the slot ([1Ah] = [1Ch] = 0). Afterwards ProcessRopes (0xA916). Object slot record (20h bytes, 10 at shared 74h): +0/+2 x,y; +4/+6 x,y in 1/8 px (ballistic); +8/+0Ah velocity (1/8 px) or line |dx|,|dy|; +0Ch drag countdown or line x step sign; +0Eh gravity countdown or line y step sign; +10h/+12h tip point; +14h line error term; +16h steps per tick / frame step; +18h direction 0..31 (or frame); +1Ah state (0 free, 1 claimed not launched, 2/3 line flight x-/y-major, 4 ballistic); +1Ch previous state, 5 = above the map top; +1Eh type (1 arrow, 2 thrown object, 3 spear, 4 mortar/bazooka shell, 5 super lemming, 6 rope head)."
+    },
+    {
+     "offset": "0xA919",
+     "name": "ObjSlotNoOp",
+     "comment": "ObjSlotNoOp: `ret`; ObjSlotTypeCallTable_A91A entries for type 0 and type 5 (super lemming, moved by its own state handler).\nIn: - | Out: - | Destroys: -\nDetails: Also the ret that ends ProcessObjSlots' fall-through after `call ProcessRopes` (0xA916)."
+    },
+    {
+     "offset": "0xA928",
+     "name": "UpdateSpear",
+     "comment": "UpdateSpear: per-tick update of a spear (type 3).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (PutBOBInBack/AddBOB/TakeBOBFromBack clobber DI and ES; ProcessObjSlots saves DI)\nDetails: BallisticStep with drag period 9, direction from the velocity (DirGrid9x9). Unless freed or above the map: CheckWaterSplash at the position (CF -> abort/free); tip = DirectionOffset(DirVectorsB); TraceTerrainLine_AEEA from the old tip (far call, 0xA973). On a hit the spear is moved back half a turn from the hit point, freed, and burnt into the terrain with PutBOBInBack(0C006h, frame = direction & 0Fh) plus AddBOB (0xA9B2/0xA9BB) - spears become walkable terrain. Otherwise the new tip is stored."
+    },
+    {
+     "offset": "0xA9CC",
+     "name": "UpdateShell",
+     "comment": "UpdateShell: per-tick update of a MORTAR/BAZOOKA shell (type 4).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (PutBOBInBack/AddBOB/TakeBOBFromBack clobber DI and ES; ProcessObjSlots saves DI)\nDetails: Same flight as UpdateSpear with DirVectorsD. On a terrain hit: slot freed, TakeBOBFromBack(8001h) at hit-(0Bh,0Dh) (crater), AddBOB(0C00Ah) explosion at hit-(4,4), then a far call to this module's BlastNearbyLemmings (0xC93) with the hit point (0xAA38-0xAA57)."
+    },
+    {
+     "offset": "0xAA68",
+     "name": "UpdateThrownObject",
+     "comment": "UpdateThrownObject: per-tick update of a THROWER's object (type 2).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (PutBOBInBack/AddBOB/TakeBOBFromBack clobber DI and ES; ProcessObjSlots saves DI)\nDetails: Frame [18h] = ([18h]+[16h]) & 3 (tumbling), BallisticStep (period 9), CheckWaterSplash (abort), TraceThickLineToPMaskHit from the old to the new position with radius 2 (0xAA96); on a hit: slot freed, PutBOBInBack(0C007h, frame) + AddBOB - the object becomes terrain."
+    },
+    {
+     "offset": "0xAABF",
+     "name": "UpdateArrow",
+     "comment": "UpdateArrow: per-tick update of an ARCHER arrow (type 1).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (PutBOBInBack/AddBOB/TakeBOBFromBack clobber DI and ES; ProcessObjSlots saves DI)\nDetails: Line flight (LineProjectileStep, then CheckLineProjectileReachedTarget switches to ballistic state 4 at the end point); in state 4 BallisticStepAndAim. Then CheckWaterSplash (abort) and TraceProjectileTip; on a terrain hit PutBOBInBack(0C002h, direction) + AddBOB - the arrow sticks in the wall as terrain (0xAAED-0xAAFD)."
+    },
+    {
+     "offset": "0xAB07",
+     "name": "UpdateRopeHead",
+     "comment": "UpdateRopeHead: per-tick update of a ROPER rope head (type 6).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (PutBOBInBack/AddBOB/TakeBOBFromBack clobber DI and ES; ProcessObjSlots saves DI)\nDetails: Same as UpdateArrow but ballistic drag period 13h is set inline (0xAB21) and the stuck sprite is 0C00Bh (0xAB56). ProcessRopes follows the head and turns the rope into terrain once the head stops."
+    },
+    {
+     "offset": "0xAB70",
+     "name": "CheckLineProjectileReachedTarget",
+     "comment": "CheckLineProjectileReachedTarget: switch a line-flying projectile to ballistic flight once it passes its end point.\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX\nDetails: When the position has reached [4]/[6] in the direction of the signs [0Ch]/[0Eh] on both axes: InitBallistic from the current position with velocity = line vector/8 and [2ACh] = 13h, state 4 (0xAB9B-0xABBA). Callers: UpdateArrow, UpdateRopeHead."
+    },
+    {
+     "offset": "0xABC0",
+     "name": "TraceProjectileTip",
+     "comment": "TraceProjectileTip: move the tip of an arrow/rope head and test it against PMASK terrain.\nIn: DI -> slot | Out: CF set on a hit: slot freed, position moved back half a turn (direction+16), CX,DX = sprite corner (pos-7), AX = direction; CF clear: new tip stored | Destroys: AX, BX, CX, DX, SI, BP, ES (TraceTerrainLine_AEEA)\nDetails: New tip = DirectionOffset(direction, DirVectorsA) from the position; TraceTerrainLine_AEEA from the old tip (far call 0xABD6); hit point from TraceHitXY [1Eh]/[20h]. Callers: UpdateArrow, UpdateRopeHead."
+    },
+    {
+     "offset": "0xAC15",
+     "name": "BallisticStepAndAim",
+     "comment": "BallisticStepAndAim: BallisticStep with drag period 13h, then direction [18h] from the velocity.\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, SI, BP\nDetails: Only caller UpdateArrow (0xAAD9)."
+    },
+    {
+     "offset": "0xAC2E",
+     "name": "LineProjectileStep",
+     "comment": "LineProjectileStep: advance a projectile [16h]+1 Bresenham steps along its line and check the map bounds.\nIn: DI -> slot | Out: [0]/[2] updated, [14h] error | Destroys: AX, BX, CX, DX, SI, BP\nDetails: State 2 = x-major, 3 = y-major (0xAC4B-0xAC6F); the loop is a do-while on dec bx/jns, so a step count [16h] >= 0 gives [16h]+1 steps and a negative one still steps once. Except for type 5: outside MAP+14h-8 .. MAP+18h+158h horizontally or below MAP+1Ah+0B8h -> slot freed; above MAP+16h-8 -> [1Ch] = 5 (hidden), else [1Ch] = state (0xAC7A-0xACC2). Callers: UpdateArrow, UpdateRopeHead, the SUPER LEMMING handler (0x44A8)."
+    },
+    {
+     "offset": "0xACCD",
+     "name": "InitBallistic",
+     "comment": "InitBallistic: set up ballistic flight.\nIn: DI -> slot, AX,BX = position, CX,DX = velocity (px/tick), [2ACh] = drag period | Out: - | Destroys: AX, BX, CX, DX\nDetails: [0]/[2] = position, [4]/[6] = position*8, [8]/[0Ah] = velocity*8, [0Eh] = SpeedToFrameTable[|dy|] (gravity countdown; the jns at 0xACF8 tests the flags of the last shl, i.e. the sign of dy<<3 (bit 12 of dy), not of dy - the same for |dy| < 1000h), [0Ch] = [2ACh] (0xACCD-0xAD0B)."
+    },
+    {
+     "offset": "0xAD0F",
+     "name": "BallisticStep",
+     "comment": "BallisticStep: one tick of ballistic flight in 1/8 px.\nIn: DI -> slot, [2ACh] = drag period | Out: slot updated | Destroys: AX, BX, CX, DX, SI, BP\nDetails: x += vx; while |vx| > 8 it loses 8 every [2ACh] ticks (0xAD27-0xAD47); y += vy; when the gravity countdown expires vy += 8 (max 40h) and the countdown reloads from SpeedToFrameTable[|vy|/4] + |vx|/16 (0xAD4B-0xAD7E). Map bounds (on the /8 position, no type-5 exception) as LineProjectileStep except the bottom: outside MAP+14h-8 .. MAP+18h+158h horizontally -> slot freed (state = [1Ch] = 0); below MAP+1Ah+0B8h the slot is NOT freed and [1Ch] is left unchanged (0xADC4 jumps straight to the store); above MAP+16h-8 -> [1Ch] = 5, else [1Ch] = state (0xAD95-0xADE5); [0]/[2] = /8."
+    },
+    {
+     "offset": "0xAE02",
+     "name": "ShiftLeftDxAx",
+     "comment": "ShiftLeftDxAx: DX:AX <<= CX.\nIn: DX:AX, CX = count (>0) | Out: DX:AX shifted, CX = 0 | Destroys: -\nDetails: `shl ax,1; rcl dx,1; loop`. Only caller AimLineProjectile (0xA7FA/0xA807)."
+    },
+    {
+     "offset": "0xAE09",
+     "name": "ShiftRightDxAx_AE09",
+     "comment": "ShiftRightDxAx_AE09: DX:AX >>= CX (arithmetic); unreferenced.\nIn: DX:AX, CX = count | Out: DX:AX, CX = 0 | Destroys: -\nDetails: No caller. Twin of ShiftLeftDxAx directly above."
+    },
+    {
+     "offset": "0xAE10",
+     "name": "SplitSignAbs",
+     "comment": "SplitSignAbs: split a vector into signs and magnitudes.\nIn: AX = dx, BX = dy | Out: SI = sign(dx) (+-1), BP = sign(dy), CX = |dx|, DX = |dy| | Destroys: -\nDetails: Zero counts as positive. Callers: AimLineProjectile, the SUPER LEMMING handler (0x4422)."
+    },
+    {
+     "offset": "0xAE2B",
+     "name": "VectorToDirection32",
+     "comment": "VectorToDirection32: quantise a vector to one of 32 compass directions.\nIn: AX = dx, BX = dy, SI = 9x9 octant grid (always DirGrid9x9) | Out: AX = direction 0..31 | Destroys: BX, CX, DX\nDetails: Each component >> 3 (+1 if positive), clamped to -8..8 (0xAE2B-0xAE66); the sign quadrant (2 = dx<0, 4 = dy<0) selects SignQuadrantJumpTable, which picks grid[9*|dy|+|dx|] (quadrants 0 and 6) or the transposed grid[9*|dx|+|dy|] (2 and 4) and adds 0, 8, 10h or 18h; results >= 20h wrap to 0 (0xAEAE)."
+    },
+    {
+     "offset": "0xAEB6",
+     "name": "DirectionOffset",
+     "comment": "DirectionOffset: point at a 32-step direction from an origin, using an 8-entry octant vector table.\nIn: AX = direction 0..31, SI = table (DirVectorsA..D), CX,DX = origin | Out: AX = x, BP = y | Destroys: BX\nDetails: (dx,dy) = table[dir & 7] rotated by the quadrant dir>>3: 0 as is, 1 (x,y)->(-y,x), 2 negated, 3 (x,y)->(y,-x) (0xAEC8-0xAEE3)."
+    },
+    {
+     "offset": "0xAEEA",
+     "comment": "TraceTerrainLine_AEEA: Bresenham line test against the PMASK terrain bitmap, far-called.\nIn: CX,DX = from, AX,BX = to | Out: no hit: CF set, ZF set, TraceHitXY [1Eh]/[20h] = end point; hit: CF clear (ZF normally clear), TraceHitXY = first solid point, CX,DX = last free point | Destroys: AX, BX, ES\nDetails: Far-called with CALLF 0AEEAh (mode-2 relocation) at 0xA973/0xAA17/0xABD6; ends in retf. Each step tests the pixel and the one above it (0xAF4D-0xAFA3), inlining TestTerrainBit (PMASK row bytes [2], segment [8]). Callers test ZF (`je` = clear path)."
+    },
+    {
+     "offset": "0xB08D",
+     "name": "TraceThickLineToPMaskHit",
+     "comment": "TraceThickLineToPMaskHit: Bresenham line test with a 4-point diamond probe against PMASK.\nIn: CX,DX = from, AX,BX = to, SI = radius | Out: CF clear if the path is clear; CF set on a hit with CX,DX = last free point | Destroys: AX, BX, CX, DX, ES\nDetails: At each point (x,y) tests (x+r,y), (x+2r,y+r), (x+r,y+2r), (x,y+r) (0xB0EB-0xB1B5, inlined PMASK bit tests). Callers: LaunchThrownObject, UpdateThrownObject (radius 2)."
+    },
+    {
+     "offset": "0xB2F4",
+     "name": "DrawObjSlots",
+     "comment": "DrawObjSlots: queue the sprites of all active object slots, splashes and ropes.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES\nDetails: Called from DrawLemmSprites (0xC8A). For each slot with [1Ah] != 0 and a type: ObjSlotTypeCallTable_B31F[type-1]; then DrawSplashes and DrawRopes."
+    },
+    {
+     "offset": "0xB32B",
+     "name": "ObjSlotDrawNone",
+     "comment": "ObjSlotDrawNone: `ret`; ObjSlotTypeCallTable_B31F entry for type 5 (the super lemming is drawn as a lemming).\nIn: - | Out: - | Destroys: -\nDetails: Table entry 4 (0xB327)."
+    },
+    {
+     "offset": "0xB32C",
+     "name": "DrawArrow",
+     "comment": "DrawArrow: AddBOB(0C002h, frame = direction [18h]) at (x-7, y-7) unless the slot is only claimed (state 1).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, ES (AddBOB; DI saved)\nDetails: Type 1 entry of ObjSlotTypeCallTable_B31F."
+    },
+    {
+     "offset": "0xB34B",
+     "name": "DrawRopeHead",
+     "comment": "DrawRopeHead: AddBOB(0C00Bh, frame = direction) at (x-7, y-7) unless state 1.\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, ES (AddBOB; DI saved)\nDetails: Type 6 entry of ObjSlotTypeCallTable_B31F."
+    },
+    {
+     "offset": "0xB36A",
+     "name": "ObjSlotDraw_B36A",
+     "comment": "ObjSlotDraw_B36A: unreferenced draw handler (explosion sprite 0C00Ah frame 0 at x,y).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, ES (AddBOB; DI saved)\nDetails: No caller found; code by relocation (AddBOB at 0xB37C). In state 1 it only loads the registers for 0C00Bh and returns without calling AddBOB (`push di; pop di; ret` at 0xB38D) - the call was evidently removed."
+    },
+    {
+     "offset": "0xB390",
+     "name": "DrawThrownObject",
+     "comment": "DrawThrownObject: AddBOB(0C007h, frame [18h]) at the slot position.\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, ES (AddBOB; DI saved)\nDetails: Type 2 entry of ObjSlotTypeCallTable_B31F."
+    },
+    {
+     "offset": "0xB3A3",
+     "name": "DrawShell",
+     "comment": "DrawShell: AddBOB(0C008h, frame = ObjSlotDirFrameTable[direction]) at (x-1, y-1).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, DI, ES (AddBOB; DI not saved here, DrawObjSlots saves it)\nDetails: Type 4 entry of ObjSlotTypeCallTable_B31F."
+    },
+    {
+     "offset": "0xB3FD",
+     "name": "DrawSpear",
+     "comment": "DrawSpear: AddBOB(0C006h, frame = direction & 0Fh) at (x-7, y-7).\nIn: DI -> slot | Out: - | Destroys: AX, BX, CX, DX, ES (AddBOB; DI saved)\nDetails: Type 3 entry of ObjSlotTypeCallTable_B31F; same sprite/frame UpdateSpear burns into the terrain."
+    },
+    {
+     "offset": "0xB419",
+     "name": "CheckWaterSplash",
+     "comment": "CheckWaterSplash: water test at a point; spawns a splash when it is water.\nIn: CX,DX = point | Out: CF set if GetPureCollision reports a terrain cell (its CF) with sub-type AX = 1 (water) | Destroys: AX, BX, CX, ES (ES by GetPureCollision, CX by SpawnSplash; DI saved)\nDetails: L2.RKO GetPureCollision (relocated CALLF 0xB41C), terrain sub-type 1 -> SpawnSplash (0xB42A). Callers: the projectile updaters (abort/free on CF) and 0x4624."
+    },
+    {
+     "offset": "0xB433",
+     "name": "SpawnSplash",
+     "comment": "SpawnSplash: start a splash animation in a free splash slot.\nIn: CX,DX = point | Out: - | Destroys: AX, BX, CX (SI saved)\nDetails: First SplashSlots entry (6 x ProcSplash at shared 1B4h) with active = 0: active = 1, frame 0, x = CX-7, y = (DX & ~7)-14h (0xB441-0xB456). Callers: CheckWaterSplash and 0x788/0x79D (lemmings entering water)."
+    },
+    {
+     "offset": "0xB462",
+     "name": "DrawSplashes",
+     "comment": "DrawSplashes: queue and animate the active splash markers.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, ES (AddBOB)\nDetails: AddBOB(0C00Eh, frame [si+1]) at the marker position; unless PANEL+4 (selected panel button; TryApplySkillAtCursor only accepts 0..7) = 8 the frame advances and the marker ends after frame 8 (0xB484-0xB494)."
+    },
+    {
+     "offset": "0xB49D",
+     "name": "ProcessRopes",
+     "comment": "ProcessRopes: per-tick update of the 2 rope records.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (BP by PutPixelInBack/DrawPointList)\nDetails: Called at the end of ProcessObjSlots. Frees the record when its head slot's [1Ch] is 0 or 5. Otherwise RasterizeLine from the last head position to the current one into BigObjWorkBuffer (4CEh) and appends the points (0xB4DF-0xB4E6); reaching the max count frees the rope and clears the head's [1Ch], without storing writePtr/count (0xB51A). When the head slot has stopped ([1Ah] = 0, stuck in terrain) every rope point is plotted into the terrain with PutPixelInBack(AL=4) (0xB501-0xB512) - the rope becomes walkable - and DrawRopes is called (0xB515). Bug: DrawRopes does not preserve DI and returns with DI = RopeSlots + 21Ch (= BigObjWorkBuffer, past the second rope), so loc_B51B/loc_B523 then clear a phantom record there - a stray 0 is written at [[BigObjWorkBuffer+0Ch]+1Ch] and the phantom's state word is zeroed - instead of this rope and its head; the real rope is freed a tick later (the head slot is free by then, ProcessObjSlots zeroes its [1Ch], and the next pass frees the rope). The loop itself is unaffected (DI is popped at 0xB527). Edge cases: RasterizeLine returns CX = start x for a zero-length move, which is then used as the copy count; a count of 0 loops 65536 times."
+    },
+    {
+     "offset": "0xB534",
+     "name": "DrawRopes",
+     "comment": "DrawRopes: draw each active rope with VGA.RKO's DrawPointList.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP, ES (DrawPointList)\nDetails: BuildRopeChainCode into PointListBuffer, PointListBufferPtr [4F8h] = 4FAh, then DrawPointList with AX = code count, CX,DX = first point, BX = 0 (0xB547-0xB557). Callers: DrawObjSlots, ProcessRopes."
+    },
+    {
+     "offset": "0xB565",
+     "name": "RasterizeLine",
+     "comment": "RasterizeLine: write the Bresenham points from (CX,DX) to (AX,BX) to a buffer.\nIn: CX,DX = from (excluded), AX,BX = to, SI -> buffer of (x,y) words | Out: CX = number of points | Destroys: AX, BX, DX, SI\nDetails: For identical points it returns without writing and CX unchanged (0xB591). Only caller ProcessRopes."
+    },
+    {
+     "offset": "0xB5ED",
+     "name": "BuildRopeChainCode",
+     "comment": "BuildRopeChainCode: encode a rope record's points as a DrawPointList chain code.\nIn: DI -> rope record | Out: CX = number of codes (= count) | Destroys: AX, BX, DX, SI\nDetails: Writes a 3-byte zero header at PointListBuffer (4FAh), then one 3-bit direction code per point step (StepDirectionCode), two per byte, high nibble first (0xB62A-0xB659). The first point is the start and then count codes are produced, each from the next point, so count+1 points are read: the last code uses the point after the stored ones, a stale entry from an earlier, longer rope (0xB605-0xB662). The count is a do-while on dec/jne, so count 0 runs 65536 times. Only caller DrawRopes."
+    },
+    {
+     "offset": "0xB66C",
+     "name": "StepDirectionCode",
+     "comment": "StepDirectionCode: 8-way direction code of a one-pixel step.\nIn: AX,BX = previous point, CX,DX = next point | Out: AL = 0 up, 1 up-right, 2 right, 3 down-right, 4 down (also for no move), 5 down-left, 6 left, 7 up-left | Destroys: -\nDetails: Comparisons at 0xB66C-0xB697. Only caller BuildRopeChainCode."
+    },
+    {
+     "offset": "0xB69A",
+     "name": "CheckProjectilesVsBalloons",
+     "comment": "CheckProjectilesVsBalloons: test every active object slot against every BALLOONER.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI\nDetails: Called from ProcessLemmings (0x28E). For each released lemming in state 4 (BALLOONER, 0xB6AC) and each active slot with a type: ObjSlotTypeCallTable_B6DE[type-1] (ProjectileHitsBalloon for all types except 2)."
+    },
+    {
+     "offset": "0xB6EA",
+     "name": "BalloonCheckNone",
+     "comment": "BalloonCheckNone: `ret`; ObjSlotTypeCallTable_B6DE entry for type 2 (thrown objects do not hit balloons).\nIn: - | Out: - | Destroys: -\nDetails: Table entry 1 (0xB6E0)."
+    },
+    {
+     "offset": "0xB6EB",
+     "name": "ProjectileHitsBalloon",
+     "comment": "ProjectileHitsBalloon: if an object slot's tip is inside a BALLOONER's balloon box, start the balloon hit.\nIn: SI -> lemming (state 4), DI -> slot | Out: - | Destroys: CX, DX\nDetails: Box: tip x in (x-7, x+7), tip y in (y-1Eh, y-0Ah) (0xB6F0-0xB711). On a hit: frame [si+14h] = 12h, [si+28h] = 0C001h (a BOB id like the 0C0xxh projectile sprites), [si+2Ah] = 0, [si+2Ch] = x-20h, [si+2Eh] = y-40h (0xB718-0xB72F); the state-4 handler presumably plays it. The `mov [si+28h],0C001h` at 0xB722 was hidden by a stray Ghidra undefined2 at 0xB723 (suppressed)."
+    },
+    {
+     "offset": "0xB727",
+     "name": "ProjectileHitsBalloon_tail",
+     "kind": "jump"
+    },
+    {
+     "offset": "0xB88C",
+     "name": "SetHopVelocity",
+     "comment": "SetHopVelocity: give the lemming a fixed launch velocity (+8, -6).\nIn: SI -> lemming | Out: - | Destroys: -\nDetails: [si+22h] = 8, [si+24h] = -6, [si+26h] = [si+27h] = 7 - the same fields ApplyChainReleaseImpulse sets, without the facing. Callers: 0x3E02 (tail jump), LemmState110LauncherLeft (0x3F49)."
+    },
+    {
+     "offset": "0xB89F",
+     "name": "ChainImpulseHelper_B89F",
+     "comment": "ChainImpulseHelper_B89F: velocity from a chain segment's per-tick delta (orphan).\nIn: BX -> chain segment, SI -> segment | Out: CX = [bx+14h]>>7 (negative rounded towards zero), DX = [si+16h]>>7 | Destroys: -\nDetails: No caller found. Same >>7 conversion ChainRelease does inline (0x94D6-0x94E0); mixes BX and SI as base registers, so it only works with BX = SI."
+    },
+    {
+     "offset": "0xB8B3",
+     "comment": "ApplyChainReleaseImpulse: set a lemming's ballistic velocity (general purpose, 17 call sites, not chain-specific).\nIn: SI -> lemming, CX = vx, DX = vy | Out: - | Destroys: BX, CX, DX\nDetails: [si+22h] = clamp(CX, -8..8), [si+24h] = clamp(DX, -8..8), [si+26h] byte = 7 (x-decay timer), [si+27h] byte = SpeedToFrameTable[|vy|] (gravity timer), fall distance [si+1Eh] = 0 (0xB8B3-0xB8FD). CX is clamped in place. Callers include ChainRelease, ActivateJumper, the Diver/Shimmier/Roller/Skier activations and StartHopImpulse. LemmingBallisticStep consumes these fields."
+    },
+    {
+     "offset": "0xB903",
+     "name": "LemmingBallisticStep",
+     "comment": "LemmingBallisticStep: one tick of a lemming's ballistic motion.\nIn: SI -> lemming | Out: [si]/[si+2] moved | Destroys: BX, CX, DX\nDetails: x += vx [22h]; every 8 ticks ([26h]) |vx| drops by 1 down to 1 (0xB911-0xB935); y += vy [24h]; fall distance [1Eh] += vy while vy >= 0, reset when rising; every SpeedToFrameTable[|vy|]+1 ticks ([27h]) vy += 1, max 8 (0xB94C-0xB96A). Callers: BallisticStepTraceRaised (0x5030), BallisticStepTrace (0x5048)."
+    },
+    {
+     "offset": "0xB973",
+     "name": "ChainSegmentsToSprites_B973",
+     "comment": "ChainSegmentsToSprites_B973: copy chain segments' positions/velocities into their attached lemmings (orphan).\nIn: DI -> chain record | Out: - | Destroys: AX, BX, CX, SI, DI\nDetails: No caller found. For each of [12h] segments with attached lemming SI = [seg+1Ch]: x = seg[0]>>7 + 5, y = seg[2]>>7 + 5, [si+22h]/[si+24h] = clamp(seg[14h]/[16h] >> 7, +-8), [26h] = 9, [27h] = low byte of SpeedToFrameTable[|vy|] (0xB979-0xB9E6). It treats segment +0/+2 as 1/128-px values, while ProcessChains stores pixels there - consistent with an older chain layout."
+    },
+    {
+     "offset": "0xB9F2",
+     "comment": "CheckCursor: export; per-frame cursor shape and skill click.\nIn: - | Out: - | Destroys: AX, BX, CX, DX, SI, DI, BP (BP by FindLemmingsUnderCursor)\nDetails: FindLemmingsUnderCursor, then walks CursorLemmings from slot 4 (526h) down to slot 0; for each lemming calls TryApplySkillAtCursor and stops at the first success (CF clear, 0xBA0B). Any lemming under the cursor -> VGA.RKO MakeCursorBox (0xBA25); none -> MakeCursorCross and CheckBackCollision (0xBA18/0xBA1D). Ends in retf."
+    },
+    {
+     "offset": "0xBA2B",
+     "comment": "TryApplySkillAtCursor: apply the selected panel skill to one lemming on a click.\nIn: SI -> lemming | Out: CF clear if applied | Destroys: AX, BX, CX, DX\nDetails: icon = PANEL+4 (must be < 8), INPUT+4 bit 0 (click) must be set, IconVals[icon] (remaining count, 0xBA3C) nonzero; skill = IconsType[icon]; allowed if RuleTable word [state*8 + 6 - 2*(skill>>4)] has bit (skill & 15) (0xBA4C-0xBA73); then TransitionLemmState(BX = skill). On success: FXNumber = 0Dh if the activation did not set its own sound (0xBA85-0xBA8B), IconVals[icon]-- (0xBA91), PANEL+0Ch |= 1<<icon and PANEL+0Eh |= 1 (panel redraw flags, 0xBA9C/0xBAA0)."
+    },
+    {
+     "offset": "0xBAA9",
+     "comment": "FindLemmingsUnderCursor: hit-test the cursor against all lemmings, one candidate per priority slot; also stores the world cursor.\nIn: - | Out: CursorLemmings (shared 51Eh..527h) filled, CURSOR+4/+6 = world cursor | Destroys: AX, BX, CX, DX, SI, DI, BP\nDetails: World cursor = CURSOR+0/+2 + MAP+0/+2 + (18h, 8), stored at CURSOR+4/+6 (0xBAC7-0xBAE2; FanForceAtPoint and the FanDrift* routines read it). Skipped when the screen y CURSOR+2 >= 0B0h (panel). A lemming matches when the point is in x+[1Ah] .. x+[1Ah]+[6], y+[1Ch] .. y+[1Ch]+[8]; slot = StateCursorPriority[state] + 1 if any ability flag 77C0h is set (0xBB1F-0xBB2E); a later lemming overwrites an earlier one in the same slot."
+    }
+   ],
+   "data": [
+    {
+     "offset": "0xB745",
+     "type": "words",
+     "count": 15,
+     "name": "UnreadVectorTriples_B745",
+     "comment": "No reader: no cs: operand, immediate or table entry in the module points into 0xB745-0xB762, and it lies between SpeedToFrameTable (9 words, max index 8 at 0xB957/0xAD69) and AngleToDirTable (0xB763). Content looks like 5 x (dx, dy, word): (8,-5,209h) (7,-6,209h) (6,-7,109h) (5,-7,309h) (4,-8,9) - points on a radius ~9.4 arc with a low byte 9 like the projectiles' drag period [2ACh]=9; probably an unused throw-vector table."
+    },
+    {
+     "offset": "0xB7EB",
+     "type": "words",
+     "count": 16,
+     "name": "DirUnitStepsA_Unread",
+     "comment": "No reader (DirectionOffset masks the direction to 0..7, 0xAEB9, so only the first 8 pairs of a table are read, and no caller passes SI=0B7EBh). 8 (dx,dy) pairs byte-identical to DirVectorsD (0xB86B, which is read): unit steps (1,0)(1,0)(1,0)(1,1)(1,1)(1,1)(0,1)(0,1). Each DirVectors table is followed by such a unit-step half; only DirVectorsC's (= DirVectorsD) is used."
+    },
+    {
+     "offset": "0xB82B",
+     "type": "words",
+     "count": 16,
+     "name": "DirUnitStepsB_Unread",
+     "comment": "No reader; same content and reasoning as DirUnitStepsA_Unread (0xB7EB), following DirVectorsB."
+    },
+    {
+     "offset": "0x881C",
+     "type": "records",
+     "count": 12,
+     "name": "StyleState42hInitTable",
+     "fields": [
+      {
+       "name": "boxH",
+       "type": "word"
+      },
+      {
+       "name": "hotX",
+       "type": "word"
+      },
+      {
+       "name": "hotY",
+       "type": "word"
+      }
+     ],
+     "comment": "Per-style (CurrentStyle 0..11) hit-box height and draw offsets for state 42h+style: ActivateStyleState42h (orphan, 0x87CB) reads bx = CurrentStyle*6, `cs:[bx+881Ch]/[bx+881Eh]/[bx+8820h]` -> [si+8]/[si+1Ah]/[si+1Ch] (0x87E7-0x87F7). 12 x 3 words; ends at ActivateState78 (0x8864)."
+    },
+    {
+     "offset": "0x89AD",
+     "type": "records",
+     "count": 12,
+     "name": "StyleState6FhInitTable",
+     "fields": [
+      {
+       "name": "boxH",
+       "type": "word"
+      },
+      {
+       "name": "hotX",
+       "type": "word"
+      },
+      {
+       "name": "hotY",
+       "type": "word"
+      }
+     ],
+     "comment": "Same layout for state 6Fh+style: ActivateStyleState6Fh (orphan, 0x895C), `cs:[bx+89ADh]/[bx+89AFh]/[bx+89B1h]` (0x8978-0x8988). 12 x 3 words; ends at ActivateState137 (0x89F5)."
+    },
+    {
+     "offset": "0x94FC",
+     "type": "words",
+     "count": 450,
+     "name": "SineTable256",
+     "comment": "ScaleBySinCos: `mov ax,cs:[bx+94FCh]` (sin) and `mov ax,cs:[bx+95B0h]` (= +90 entries, cos) at 0x9BCE/0x9BF2 with bx = 2*angle in degrees -> sin(0..449 deg) * 256, 450 words; ends at AsinTable."
+    },
+    {
+     "offset": "0x9880",
+     "type": "bytes",
+     "length": 257,
+     "name": "AsinTable",
+     "comment": "Arcsine table (not arctangent): entry i = asin(i/256) in degrees, 0..256 (64 -> 14, 128 -> 30, 256 -> 90). Readers: AsinOfRatio16 `mov al,cs:[bx+9880h]; cbw` (0x9E7F), AsinOfByteRatio (0x9E99), AsinLookup (0x9F61). Ends at SquareTable."
+    },
+    {
+     "offset": "0x9981",
+     "type": "words",
+     "count": 256,
+     "name": "SquareTable",
+     "comment": "ByteVectorLength: `add bx,bx; mov dx,cs:[bx+9981h]` (0x9EB5/0x9EC0) with bx = |byte| -> 256 words (i^2 for i<128, mirrored); ends at FanForceAtPoint (0x9B81)."
+    },
+    {
+     "offset": "0xB3BD",
+     "type": "words",
+     "count": 32,
+     "name": "ObjSlotDirFrameTable",
+     "comment": "DrawShell: `mov bx,[di+18h]; shl bx,1; mov bx,cs:[bx+0B3BDh]` (0xB3A6-0xB3AB); ProcObjSlot.dir is a 0..31 direction (VectorToDirection32) -> 32 shell sprite frames; ends at DrawSpear (0xB3FD)."
+    },
+    {
+     "offset": "0xB763",
+     "type": "bytes",
+     "length": 23,
+     "name": "AngleToDirTable",
+     "comment": "AimLineProjectile: elevation = AsinLookup(...) (0..90) >> 2, `mov al,cs:[bx+0B763h]; cbw` at 0xA7E2 -> 23 signed range factors; ends at DirGrid9x9."
+    },
+    {
+     "offset": "0xB77A",
+     "type": "bytes",
+     "length": 81,
+     "name": "DirGrid9x9",
+     "comment": "VectorToDirection32 (SI = 0B77Ah at 0xA695/0xA7A6/...): dx,dy each quantised and clamped to 0..8, `mov al,cs:[bx+si]` with bx = 9*y + x (0xAE9D-0xAEA7) -> 9x9 bytes of 0..7 octant directions; ends at DirVectorsA."
+    },
+    {
+     "offset": "0xBBE0",
+     "type": "records",
+     "count": 139,
+     "struct": "ProcRuleEntry",
+     "name": "RuleTable",
+     "comment": "Export RuleTable (data, not code): one ProcRuleEntry per lemming state 0..138. TryApplySkillAtCursor: skill = IconsType[icon]; bx = [si+10h]*8 + 6 - 2*(skill>>4), `mov ax,cs:[bx+0BBE0h]; test ax,1<<(skill&15)` (0xBA4C-0xBA73) - word +6 = skills 0-15, +4 = 16-31, +2 = 32-47, +0 = 48-63. 139 x 8 = 1112 bytes, ending exactly at the end of the code blob (0xC038)."
+    }
+   ],
+   "labels": [
+    {
+     "offset": "0x9880",
+     "name": "AsinTable"
+    }
+   ],
+   "comments": [
+    {
+     "offset": "0x8027",
+     "text": "SkillActivationTable entries (table at 0x7C15, called by TransitionLemmState with BX = new state, SI = lemming). Common contract: each sets [si+10h] = its state, sets TransitionCategory [1E1h] (0 = keep anim, 1 = re-init anim from LemmStateInitTable via LoadLemmStateInit, 2 = permanent ability flag only via OnLeaveLemmState, 3 = walker reset via InitWalkerSprite) and returns CF clear, or CF set to refuse. Entries that test ProcessBusy ([0] = 0FFh only inside ProcessLemmings, 0x253) behave differently for a player click (set an ability bit in [si+12h]) and an in-tick transition. Ability bits seen: 40h SLIDER (0x8547), 80h SKATER (0x8038), 100h PARACHUTER (0x84EF), 200h ROCK CLIMBER (0x85C8), 400h FLOATER (0x8217), 800h EXPLODER fuse (0x825E), 1000h RUNNER (0x7F10), 2000h CLIMBER (0x81C0), 4000h SWIMMER (0x808D); FindLemmingsUnderCursor tests exactly 77C0h (0xBB27). Lemming record (0x42 bytes) fields used in 0x8000-0xBBE0: +0/+2 x,y; +4 facing (+1/-1); +6/+8 hit-box width/height (FindLemmingsUnderCursor 0xBB01/0xBB0C); +0Ah anim/BOB set from DRAW; +10h state; +12h flags; +14h/+15h frame / frame offset when facing left; +16h/+18h far sprite-frame pointer (LookupLemmingAnim); +1Ah/+1Ch hit-box/sprite offset; +1Eh fall distance (LemmingBallisticStep 0xB940); +20h exploder fuse (0x8263); +22h/+24h velocity x/y (+-8 px, or 8.8 fixed in the fan-drift routines) or per-skill counters/pointers; +26h/+27h x-decay and gravity tick bytes (ApplyChainReleaseImpulse); +28h/+2Ah chain segment/chain record while in state 79 (TryAttachLemmingToChain); +28h..+38h other per-state scratch."
+    }
+   ],
+   "suppress": [
+    "0xB723"
+   ],
+   "dropComments": [
+    "0xB727",
+    "0xBBE0",
+    "0x91CB",
+    "0x93A4",
+    "0xB89F"
+   ]
+  },
+  "shared": {
+   "data": [
+    {
+     "offset": "0x74",
+     "type": "records",
+     "count": 10,
+     "struct": "ProcObjSlot",
+     "name": "ObjSlots",
+     "comment": "Projectile/object slots, 10 x ProcObjSlot: InitProcess `mov si,74h; mov cx,0Ah; ...; add si,20h` (0x6A-0x7D); ClaimObjSlot/ProcessObjSlots/DrawObjSlots use the same base/count (0xA5F6, 0xA8DB, 0xB2F4)."
+    },
+    {
+     "offset": "0x2B2",
+     "type": "records",
+     "count": 2,
+     "struct": "ProcRope",
+     "name": "RopeSlots",
+     "comment": "ROPER rope records, 2 x ProcRope (was BigObjSlots): ClaimRopeSlot `mov si,2B2h; mov cx,2; ...; add si,10Eh` (0xA613-0xA61E), ProcessRopes/DrawRopes (0xB49D, 0xB534); InitProcess zeroes 21Ch bytes from 2B2h (0x93-0x9B)."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,104 @@
+{
+  "comment": "PROCESS.RKO structures for code 0x8000-end (chains, projectile/object slots, ropes, splashes, RuleTable). Owner: PROCESS part 2. Format: docs/asm/README.md.",
+  "structs": {
+    "ProcChainSeg": {
+      "size": "0x1E",
+      "comment": "One chain (rope/vine) segment, 9 per ProcChain at +38h; ProcChain+1Ah..+37h is a pseudo-segment for the anchor with the same layout. ProcessChains 0x9269-0x9322.",
+      "fields": [
+        { "name": "x", "offset": "0x00", "type": "word", "comment": "pixel x = fx>>7 + anchor x (0x9308)" },
+        { "name": "y", "offset": "0x02", "type": "word", "comment": "pixel y (0x931F)" },
+        { "name": "angleHist", "offset": "0x04", "type": "bytes", "size": 10, "comment": "5-word history of angle>>3, newest at +4 (0x92D9-0x92F1)" },
+        { "name": "fx", "offset": "0x0E", "type": "word", "comment": "x relative to the anchor in 1/128 px (0x92FF)" },
+        { "name": "fy", "offset": "0x10", "type": "word", "comment": "y relative to the anchor in 1/128 px (0x9315)" },
+        { "name": "angle", "offset": "0x12", "type": "word", "comment": "ChainAngleVectors byte index (0..1FCh) (0x92D2)" },
+        { "name": "vx", "offset": "0x14", "type": "word", "comment": "per-tick fx delta; ChainRelease launches with vx>>7 (0x94D6)" },
+        { "name": "vy", "offset": "0x16", "type": "word", "comment": "per-tick fy delta (0x9312)" },
+        { "name": "waveShift", "offset": "0x18", "type": "word", "comment": "shift applied to the segment index in the swing term (0x92AC); anchor: (amp-4)>>5" },
+        { "name": "waveAmp", "offset": "0x1A", "type": "word", "comment": "swing amplitude term (0x92B1); anchor: current amplitude" },
+        { "name": "lemming", "offset": "0x1C", "type": "word", "comment": "-> attached Lemming or 0 (TryAttachLemmingToChain 0x9478)" }
+      ]
+    },
+    "ProcChain": {
+      "size": "0x146",
+      "comment": "Chain record, 5 at the imported ChainBase (offsets ChainBaseOffsets, 0x90E2). ChainInit 0x914D, ProcessChains 0x91F1, FindChainSegmentAtLemming 0x93D5.",
+      "fields": [
+        { "name": "anchorX", "offset": "0x00", "type": "word" },
+        { "name": "anchorY", "offset": "0x02", "type": "word" },
+        { "name": "boxRight", "offset": "0x04", "type": "word", "comment": "hit box, anchor x + len (0x919B)" },
+        { "name": "boxBottom", "offset": "0x06", "type": "word", "comment": "anchor y + 0Ch + len (0x91A0)" },
+        { "name": "boxLeft", "offset": "0x08", "type": "word", "comment": "anchor x - len (0x91A7)" },
+        { "name": "boxTop", "offset": "0x0A", "type": "word", "comment": "anchor y + 0Ch (0x9196)" },
+        { "name": "phase", "offset": "0x0E", "type": "word", "comment": "swing phase, -= 2*waveShift + speed per tick (0x925C)" },
+        { "name": "speed", "offset": "0x10", "type": "word", "comment": "ChainTypeSpeedTable[segCount]" },
+        { "name": "segCount", "offset": "0x12", "type": "word", "comment": "type = number of segments, 4..9" },
+        { "name": "targetAmp", "offset": "0x14", "type": "word", "comment": "amplitude target, 4..47h (ApplyFanToChains 0x9380)" },
+        { "name": "ampTimer", "offset": "0x16", "type": "word", "comment": "8-tick amplitude step timer (0x921B)" },
+        { "name": "owner", "offset": "0x18", "type": "word", "comment": "-> owner object's 8-byte segment entries (0 = unused chain)" },
+        { "name": "accX", "offset": "0x1A", "type": "word", "comment": "anchor pseudo-segment +0: running fx accumulator (0x929F)" },
+        { "name": "accY", "offset": "0x1C", "type": "word", "comment": "anchor pseudo-segment +2: running fy accumulator (0x92A7)" },
+        { "name": "rootFx", "offset": "0x28", "type": "word", "comment": "anchor pseudo-segment fx; only cleared (ChainInit 0x91BE)" },
+        { "name": "rootFy", "offset": "0x2A", "type": "word", "comment": "anchor pseudo-segment fy; only cleared (0x91C1)" },
+        { "name": "rootAngle", "offset": "0x2C", "type": "word", "comment": "anchor pseudo-segment angle, 0 (0x9266)" },
+        { "name": "waveShift", "offset": "0x32", "type": "word", "comment": "(curAmp-4)>>5 (0x9251)" },
+        { "name": "curAmp", "offset": "0x34", "type": "word", "comment": "current amplitude, stepped towards targetAmp (0x9247)" },
+        { "name": "segs", "offset": "0x38", "type": "bytes", "size": 270, "comment": "9 x ProcChainSeg" }
+      ]
+    },
+    "ProcObjSlot": {
+      "size": "0x20",
+      "comment": "Projectile/object slot, 10 at shared 74h (ObjSlots). ClaimObjSlot 0xA5F5, AimLineProjectile 0xA7AE, InitBallistic 0xACCD, BallisticStep 0xAD0F, ProcessObjSlots 0xA8DB.",
+      "fields": [
+        { "name": "x", "offset": "0x00", "type": "word" },
+        { "name": "y", "offset": "0x02", "type": "word" },
+        { "name": "x8", "offset": "0x04", "type": "word", "comment": "ballistic: x in 1/8 px; line flight: end x (0xA83B)" },
+        { "name": "y8", "offset": "0x06", "type": "word", "comment": "ballistic: y in 1/8 px; line flight: end y" },
+        { "name": "vx", "offset": "0x08", "type": "word", "comment": "ballistic: velocity in 1/8 px/tick; line: vector x" },
+        { "name": "vy", "offset": "0x0A", "type": "word" },
+        { "name": "dragCount", "offset": "0x0C", "type": "word", "comment": "ballistic: drag countdown ([2ACh] period); line: x step sign" },
+        { "name": "gravCount", "offset": "0x0E", "type": "word", "comment": "ballistic: gravity countdown; line: y step sign" },
+        { "name": "tipX", "offset": "0x10", "type": "word", "comment": "tip point tested against terrain/balloons" },
+        { "name": "tipY", "offset": "0x12", "type": "word" },
+        { "name": "lineErr", "offset": "0x14", "type": "word", "comment": "Bresenham error term" },
+        { "name": "stepRate", "offset": "0x16", "type": "word", "comment": "line: steps per tick - 1; thrown object: frame step" },
+        { "name": "dir", "offset": "0x18", "type": "word", "comment": "direction 0..31, or frame" },
+        { "name": "state", "offset": "0x1A", "type": "word", "comment": "0 free, 1 claimed, 2/3 line x-/y-major, 4 ballistic" },
+        { "name": "prevState", "offset": "0x1C", "type": "word", "comment": "copy of state, 5 = above the map top (hidden)" },
+        { "name": "objType", "offset": "0x1E", "type": "word", "comment": "1 arrow, 2 thrown object, 3 spear, 4 shell, 5 super lemming, 6 rope head" }
+      ]
+    },
+    "ProcRope": {
+      "size": "0x10E",
+      "comment": "ROPER rope record, 2 at shared 2B2h (RopeSlots). ClaimRopeSlot 0xA612, InitRopeSlot 0xA8A2, ProcessRopes 0xB49D.",
+      "fields": [
+        { "name": "state", "offset": "0x00", "type": "word", "comment": "0 free, 1 claimed, 2 active" },
+        { "name": "lastX", "offset": "0x02", "type": "word", "comment": "head position at the previous tick" },
+        { "name": "lastY", "offset": "0x04", "type": "word" },
+        { "name": "count", "offset": "0x06", "type": "word", "comment": "points stored" },
+        { "name": "maxCount", "offset": "0x08", "type": "word", "comment": "= clamped launch length [2ACh]" },
+        { "name": "writePtr", "offset": "0x0A", "type": "word", "comment": "-> next free point" },
+        { "name": "headSlot", "offset": "0x0C", "type": "word", "comment": "-> ProcObjSlot of the rope head" },
+        { "name": "points", "offset": "0x0E", "type": "bytes", "size": 256, "comment": "up to 64 (x,y) word pairs" }
+      ]
+    },
+    "ProcSplash": {
+      "size": "0x06",
+      "comment": "Water splash marker, 6 at shared 1B4h (SplashSlots). SpawnSplash 0xB433, DrawSplashes 0xB462.",
+      "fields": [
+        { "name": "active", "offset": "0x00", "type": "byte" },
+        { "name": "frame", "offset": "0x01", "type": "byte", "comment": "0..8, sprite 0C00Eh" },
+        { "name": "x", "offset": "0x02", "type": "word" },
+        { "name": "y", "offset": "0x04", "type": "word" }
+      ]
+    },
+    "ProcRuleEntry": {
+      "size": "0x08",
+      "comment": "RuleTable record, one per lemming state (139): bit (skill & 15) of word 3 - (skill >> 4) set = skill may be applied in that state (TryApplySkillAtCursor 0xBA4C-0xBA73).",
+      "fields": [
+        { "name": "skills48to63", "offset": "0x00", "type": "word" },
+        { "name": "skills32to47", "offset": "0x02", "type": "word" },
+        { "name": "skills16to31", "offset": "0x04", "type": "word" },
+        { "name": "skills0to15", "offset": "0x06", "type": "word" }
+      ]
+    }
+  }
+}

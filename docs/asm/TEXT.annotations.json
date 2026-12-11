@@ -1,0 +1,33 @@
+{
+  "module": "TEXT",
+  "file": "TEXT.RKO",
+  "sections": {
+    "code": {
+      "source": {
+        "program": "TEXT_RKO_code.bin",
+        "projectPath": "/TEXT_RKO_code.bin",
+        "language": "x86:LE:16:Real Mode",
+        "imageBase": "0000:0000",
+        "baseLinear": 0,
+        "fileBase": 0,
+        "offsetFormula": "offset = linear(address) - baseLinear, linear = segment*16 + offset; baseLinear chosen so that offset = (file offset backing the address) - fileBase",
+        "offsetCheck": {"fileBackedAddressesChecked":8,"mismatches":0},
+        "skippedNonLoaded": 0,
+        "memoryBlocks": [{"name":"ram","start":"0000:0000","loaded":true,"startOffset":0,"size":551,"initialized":true,"fileOffset":0}],
+        "exportDate": "2026-12-10T20:22:46.187942Z",
+        "exportedBy": "tools/ghidra/ExportAnnotations.java"
+      },
+      "functions": [
+        {"offset":0,"name":"FUN_0000_0000","isDefaultName":true,"nameSource":"DEFAULT","body":[[0,1]],"bodySize":1,"bytes":"cbac3c207d03e9c1003c257503e9f501"},
+        {"offset":1,"name":"PrintText","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[1,215],[517,3]],"bodySize":218,"bytes":"ac3c207d03e9c1003c257503e9f5011e"},
+        {"offset":520,"name":"MeasureWordWidth","isDefaultName":false,"nameSource":"USER_DEFINED","body":[[520,1]],"bodySize":1,"bytes":"33c9ac2c2078163c5f7f1232e48d7e27"}
+      ],
+      "labels": [],
+      "comments": [
+        {"offset":1,"type":"plate","text":"TEXT.RKO's sole export (name-table idx 0, module-relative offset 1 - confirmed via the export descriptor bytes 00 01 01 00, closing the last open question in the .RKO container format: byte[2:4] of an export descriptor IS the offset directly, not derived from an untraceable counter as first suspected).\n\nParams (cdecl-ish, BP-relative, not fully typed): SI = null/control-terminated string pointer; BP+0xa = render-mode flags (bit0=DrawMChar vs DrawChar, bit1=direct-VGA-draw vs advance-only, bit2=stop-word-measure-at-space, bit3/bit5=centering variants); BP+0x93/BP+0x95 = running X cursor / line-width accumulator; BP+0x27.. = caller-supplied per-glyph pixel-width table (indexed by char-0x20); BP+0x87.. = BOB-buffer render params for BOBFontDraw.\n\nByte 0 of the code blob is a lone RETF (0xCB), unused as real code - real entry is byte 1.\n\nAlgorithm: char-by-char loop. char<0x20 -> dispatch through a jump table at code offset 0xd8 (indexed by char*2) for control codes (one confirmed handler at 0xf5 reads two literal words from the stream as a new absolute X/Y cursor position). char=='%' -> currently a no-op in the main loop (jumps straight back), but 0x25 is also MeasureWordWidth's own stop-marker-ish sentinel context. Otherwise: look up the glyph's pixel width from the caller's width table, add to the X accumulator, then either render via DrawChar/DrawMChar (direct VGA segment 0xA000) when flag bit1 is set, or via BOBFontDraw (word-wrap-aware: calls MeasureWordWidth via CALL+PUSH SI/POP SI lookahead to decide whether to word-wrap before committing to draw) when clear.\n\nImports referenced (relocation-confirmed call sites): DrawChar (CALLF stub at 0x42, patched via relocations at code offset 0x43/0x45), DrawMChar (CALLF stub at 0x4d, patched at 0x4e/0x50), BOBFontDraw (CALLF stub at 0x6a, patched at 0x6b/0x6d), BOB (a data offset only, patched into the \"MOV BX,imm16\" at 0x67 -> operand at 0x68, no segment pair - BX is passed as a handle/offset parameter to BOBFontDraw, not dereferenced as a far pointer here).\n\nNot fully explored: full control-code jump table at 0xd8 (only the 0xf5 handler examined), and the centering branches gated by flag bits 0x8/0x20 (targets 0x128/0x116, not disassembled this pass)."}
+      ],
+      "data": [],
+      "outsideBlocks": []
+    }
+  }
+}

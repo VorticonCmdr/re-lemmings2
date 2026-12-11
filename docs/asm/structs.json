@@ -1,0 +1,173 @@
+{
+  "comment": "Structures shared by all modules. Rendered into asm/structs.inc (MASM struc) and used through structRefs in docs/asm/<MODULE>.manual*.json. Format: docs/asm/README.md. Field offsets must not overlap; gaps are filled with padding.",
+  "structs": {
+    "Lemming": {
+      "size": "0x42",
+      "comment": "One lemming (VGA.RKO Lemmings, 100 records, 42h bytes; PROCESS walks them with SI). +0Ch/+0Eh and +3Ah..+41h have no reference in PROCESS 0x0000-0x7FFF. From +22h on most fields are per-state scratch whose meaning depends on Lemming.state; see the field comments and the Phase C findings in docs/lemmings_2_exe_rko_analysis_plan.md.",
+      "fields": [
+        {
+          "name": "x",
+          "offset": "0x00",
+          "type": "word",
+          "comment": "-1 = slot free"
+        },
+        {
+          "name": "y",
+          "offset": "0x02",
+          "type": "word"
+        },
+        {
+          "name": "dir",
+          "offset": "0x04",
+          "type": "word",
+          "comment": "+1 right, -1 left"
+        },
+        {
+          "name": "boxW",
+          "offset": "0x06",
+          "type": "word",
+          "comment": "hit/dirty box width"
+        },
+        {
+          "name": "boxH",
+          "offset": "0x08",
+          "type": "word",
+          "comment": "hit/dirty box height"
+        },
+        {
+          "name": "drawHandler",
+          "offset": "0x0A",
+          "type": "word",
+          "comment": "DRAW sprite-set word / near draw handler"
+        },
+        {
+          "name": "state",
+          "offset": "0x10",
+          "type": "word",
+          "comment": "index into the 139-entry dispatch table (PROCESS code 0x29A)"
+        },
+        {
+          "name": "flags",
+          "offset": "0x12",
+          "type": "word",
+          "comment": "8000h busy/not drawn; ability bits 40h..4000h"
+        },
+        {
+          "name": "frame",
+          "offset": "0x14",
+          "type": "byte"
+        },
+        {
+          "name": "frameLeft",
+          "offset": "0x15",
+          "type": "byte"
+        },
+        {
+          "name": "anim",
+          "offset": "0x16",
+          "type": "far",
+          "comment": "far pointer to the current animation (word 0 = frame count)"
+        },
+        {
+          "name": "hotX",
+          "offset": "0x1A",
+          "type": "word"
+        },
+        {
+          "name": "hotY",
+          "offset": "0x1C",
+          "type": "word"
+        },
+        {
+          "name": "fallDist",
+          "offset": "0x1E",
+          "type": "word"
+        },
+        {
+          "name": "fuse",
+          "offset": "0x20",
+          "type": "word",
+          "comment": "Bomber fuse ticks while flags bit 800h is set (ActivateBomber 0x8263 sets 4Bh; DrawLemmSprites 0xA88 counts it down and draws fuse>>4)"
+        },
+        {
+          "name": "vx",
+          "offset": "0x22",
+          "type": "word",
+          "comment": "velocity x (8.8 in the fan-drift/roller/skier code) or per-state scratch: walker turn flag byte (0x4E1B), BUILDER/STACKER bricks left (0x5C7B, 0x6B82), carried-object/flight/rope record pointer (THROWER/SPEARER/SUPER LEMMING/FILLER, 0x429F, 0x4093, 0x43D8, 0x5110), POLE VAULTER table index (0x4900), MAGNO direction 0..7 (0x6067)"
+        },
+        {
+          "name": "vy",
+          "offset": "0x24",
+          "type": "word",
+          "comment": "velocity y or per-state scratch: ROPER/ARCHER phase (already doubled, 0x473E, 0x4D3A), throw repeat count (0x4175, 0x432A), MORTAR frame step +1/-1 (0x420E), LASER BLASTER beam length (0x5F19), POLE VAULTER pole tip x (0x4957)"
+        },
+        {
+          "name": "xDecay",
+          "offset": "0x26",
+          "type": "byte",
+          "comment": "x-decay tick byte (ApplyChainReleaseImpulse); also read as a word by per-state code: THROWER/SPEARER mode bit 1000h (0x40AE, 0x42A9), ROPER shots left (0x47A4, 0x47ED) / ARCHER shots byte (0x4DC6), POLE VAULTER pole tip y (0x495A), MAGNO next-dir bytes (0x607D); LASER BLASTER beam sprite id 8009h (0x5F46)"
+        },
+        {
+          "name": "gravTimer",
+          "offset": "0x27",
+          "type": "byte",
+          "comment": "gravity tick byte (ApplyChainReleaseImpulse); ARCHER shot budget, decremented per button press (0x4D93)"
+        },
+        {
+          "name": "scratch28",
+          "offset": "0x28",
+          "type": "word",
+          "comment": "per-state scratch: chain segment in state 79 (0x7676, 0x947B); extra-sprite id for DrawLemmSprites (BALLOONER 0C000h/0C001h 0x5248, PARACHUTER 0C013h 0x6E8F); LASER BLASTER beam frame (0x5F51); ROPER cursor side +1/-1 (0x47C9); POLE VAULTER point-list index (0x4928); MAGNO BOOTER next-direction bytes +28h/+29h (0x6085); SURFER timer byte (0x6E13); more uses >= 0x8000 (jet-pack fuel, Icarus rise counter)"
+        },
+        {
+          "name": "scratch2A",
+          "offset": "0x2A",
+          "type": "word",
+          "comment": "per-state scratch: chain record in state 79; extra-sprite frame (BALLOONER 0x524D, PARACHUTER 0x6E92, JET PACK 0xC75) or LASER beam x (0x5F54); POLE VAULTER bend byte +2Ah and pole-hit byte +2Bh bit 80h (0x495D, 0xB65); MAGNO BOOTER candidate x (0x60DE)"
+        },
+        {
+          "name": "scratch2C",
+          "offset": "0x2C",
+          "type": "word",
+          "comment": "per-state scratch: JUMPER/DIVER frame-sequence index (0x4F11, 0x6D2C); extra-sprite x (BALLOONER 0x5250, PARACHUTER 0x6E95) or LASER beam y (0x5F57); ROLLER/SKIER init marker byte (0x5653); MAGNO BOOTER candidate y (0x60E1); launcher object slot (0x3F11)"
+        },
+        {
+          "name": "scratch2E",
+          "offset": "0x2E",
+          "type": "word",
+          "comment": "per-state scratch: extra-sprite y (BALLOONER 0x5253, PARACHUTER 0x6E98) or LASER beam segment count (0x5F5B, drawn at 0xBC8); HOPPER frame-sequence index (0x5414); MAGNO BOOTER stuck counter (0x60C2)"
+        },
+        {
+          "name": "scratch30",
+          "offset": "0x30",
+          "type": "word",
+          "comment": "per-state scratch: ROLLER/SKIER ground-height history[0] (0x5595, RollerSlopeTest 0x586B); MAGNO last progress x (0x60D3)"
+        },
+        {
+          "name": "scratch32",
+          "offset": "0x32",
+          "type": "word",
+          "comment": "per-state scratch: ROLLER/SKIER height history[1]; MAGNO last progress y"
+        },
+        {
+          "name": "scratch34",
+          "offset": "0x34",
+          "type": "word",
+          "comment": "per-state scratch: ROLLER/SKIER height history[2]"
+        },
+        {
+          "name": "scratch36",
+          "offset": "0x36",
+          "type": "word",
+          "comment": "per-state scratch: ROLLER/SKIER height history[3]"
+        },
+        {
+          "name": "scratch38",
+          "offset": "0x38",
+          "type": "word",
+          "comment": "per-state scratch: SKIER trail point-list index (SkierTrailFromVelocity 0x6AC7, DrawLemmSprites 0xC21)"
+        }
+      ]
+    }
+  }
+}
